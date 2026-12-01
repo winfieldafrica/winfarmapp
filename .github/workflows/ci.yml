@@ -82,10 +82,19 @@ jobs:
           cache: pnpm
       - run: docker compose up -d --wait
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - name: Start services and check /health
+      - name: Local database, roles and keys (the API refuses to start without them)
         run: |
           cp .env.example .env
+          pnpm db:migrate
+          pnpm db:roles:local
+          pnpm keys:local
+      - run: pnpm build
+      - name: pnpm bootstrap:admin creates the first super admin, once
+        run: |
+          printf 'admin@ci.example\nCI Admin\ncorrect horse battery staple\n' | pnpm bootstrap:admin | grep -q 'super admin created'
+          ! printf 'again@ci.example\nAgain\ncorrect horse battery staple\n' | pnpm bootstrap:admin
+      - name: Start services and check /health
+        run: |
           (cd apps/api && node --env-file=../../.env dist/main.js &) 
           (cd apps/ingest && node --env-file=../../.env dist/main.js &)
           (cd apps/worker && node --env-file=../../.env dist/main.js &)

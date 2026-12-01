@@ -102,3 +102,52 @@ the same check dated 2026-12-06 fails (unit test), and an undocumented ignore fa
 
 - Remove the GHSA-ghv9-86vm-4v8m ignore on or after 2026-12-05 (own PR, after re-resolving the lockfile).
 - Services are not yet connected to the database (planned for M2, assumptions D11).
+
+## M2: Authentication and accounts
+
+**Status: built; acceptance tests pass locally. CI result: see PR.**
+
+### Built
+
+- Migration `007_auth_support.sql` (forward-only; 001–006 untouched): lockout window and TOTP replay columns,
+  per-family session method on refresh tokens, `staff_invites`, and narrow functions for the login role
+  (`auth_profile`, `accept_farm_invite`, `accept_staff_invite`, `bootstrap_super_admin`). 32 new database tests.
+- `db:test` now applies 007+ to the test database and **re-runs the unchanged baseline suite on top**.
+- API: `DbService.withUser` / `withAuth` (transaction-local `app.user_id`, per-role pools verified at startup),
+  deny-by-default guard reading identity, role and memberships per request, MFA enforcement, audit interceptor
+  and error filter, argon2id, TOTP enrolment and verification, lockout, rate limits, rotating refresh tokens with
+  reuse detection, farm and staff invitations, farms, blocks, team, member removal, block assignment, `/v1/me`,
+  OpenAPI 3.1 from the shared Zod contracts. `pnpm bootstrap:admin`, `pnpm keys:local`.
+
+### Ran (local, 2026-12-01)
+
+| Command | Result |
+|---|---|
+| `pnpm db:test` | baseline **99/99**; baseline again with 007 **99/99**; 007 suite **32/32**; concurrency **2/2** (database tests **133/133**); integration **53/53** (runner 9, pools 11, API 33) |
+| `pnpm test` | **25/25** (adds 12 security unit tests: argon2id parameters, AES-GCM tamper detection, token purpose separation, rate limiter, config) |
+| `pnpm lint` / `pnpm typecheck` | clean / 0 errors |
+| `pnpm db:types:check`, `check:db-baseline`, `check:audit-ignores` | pass |
+| `pnpm audit --audit-level high` | exit 0 (critical GHSA-ghv9-86vm-4v8m ignored until 2026-12-05; moderate minimatch reported) |
+| `pnpm bootstrap:admin` twice against the dev database | "super admin created", then refused ("can only run once"), exit 1 |
+| Built API + `curl` | `/health` ok; super admin login → `mfa_enrollment_required`; `/v1/me` without a token → 401 in the standard error shape |
+
+API acceptance tests (all in `apps/api/test/api.db-test.ts`, through HTTP):
+
+- **Farm A cannot read farm B through any endpoint**: every route with a farm or block in its path, called by
+  farm A's owner and both managers with farm B's ids, is refused (403/404); farm lists show only farm A; farm B is
+  unchanged; the attempts are audited as denied.
+- **Revoked membership fails on the next request**: a removed manager's still-valid access token gets 404 at once;
+  a deactivated person gets 401 at once and cannot refresh or sign in.
+- **Refresh-token reuse revokes the family**: replaying a rotated token returns `session_revoked` and kills the
+  newest token too; other sessions survive; one audit row.
+- **Invitations**: second use → `invitation_used`; after expiry → `invitation_expired` (no account created);
+  staff invitations likewise; only SHA-256 stored; existing accounts must be signed in as themselves.
+
+Defects found and fixed while testing: Winfield staff without the needed role got 404 instead of 403; a token
+revoked with its family was re-reported as "reuse"; signing in as the wrong person to accept an invitation gave
+409 instead of 403; the bootstrap CLI hung on piped input.
+
+### Not done (see assumptions M2-2, M2-6, M2-11, M2-12, M2-14, M2-15)
+
+- Breached-password check; MFA reset; Redis rate-limit store; email provider; password reset; account deletion;
+  cookie/CSRF web sessions; deactivation and role-management endpoints.

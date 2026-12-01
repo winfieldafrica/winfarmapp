@@ -11,6 +11,8 @@ pnpm install
 docker compose up -d
 pnpm db:migrate        # applies database/NNN_*.sql as the migration owner
 pnpm db:roles:local    # local only: gives the service roles LOGIN with the passwords from .env
+pnpm keys:local        # local only: generates real JWT and field-encryption keys into .env
+pnpm bootstrap:admin   # creates the first super admin (once ever)
 pnpm db:test           # local only: full database suite (refuses any server but the compose one)
 pnpm dev
 ```
