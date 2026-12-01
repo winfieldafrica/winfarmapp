@@ -61,6 +61,33 @@ try {
   console.error(e.message);
   process.exit(1);
 }
+// Forward migrations (007+) on top of the baseline database, then the baseline suite again: proof that
+// no later migration weakens what 001-006 guarantee (master prompt rule 7).
+const forward = readdirSync(`${root}/database`)
+  .filter((f) => /^\d{3}_[a-z0-9_]+\.sql$/.test(f) && Number(f.slice(0, 3)) >= 7)
+  .sort();
+if (forward.length) {
+  for (const f of forward)
+    run(`apply database/${f} to ${TEST_DB}`, 'psql', [
+      '-X',
+      '-q',
+      '-1',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-d',
+      TEST_DB,
+      '-f',
+      `database/${f}`,
+    ]);
+  run(
+    `database/tests/run_tests.py again, with ${forward.join(', ')} applied`,
+    'python3',
+    ['database/tests/run_tests.py'],
+    {
+      PGDATABASE: TEST_DB,
+    },
+  );
+}
 for (const f of readdirSync(`${root}/database/tests`)
   .filter((f) => /_test\.py$/.test(f))
   .sort())
@@ -79,7 +106,7 @@ for (const r of results) {
   failed ||= !r.ok;
   console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.label}${r.total ? `: ${r.passed}/${r.total}` : ''}`);
 }
-const db = results.filter((r) => r.isDb);
+const db = results.filter((r) => r.isDb && !r.label.includes(' again, with '));
 console.log(
   `database tests: ${db.reduce((a, r) => a + r.passed, 0)}/${db.reduce((a, r) => a + r.total, 0)} passed`,
 );
