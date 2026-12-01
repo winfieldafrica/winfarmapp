@@ -59,7 +59,8 @@ Secrets in `.env.example` match setup guide Part 6.3 exactly. These **non-secret
 | T13 | GitHub Actions are pinned to full commit SHAs (checkout v7.0.1, setup-node v7.1.0, pnpm/action-setup v6.1.1). | Assumed |
 | T14 | CI fails on `pnpm audit --audit-level high`. Dependabot covers npm, GitHub Actions and docker-compose images weekly, with a 7-day `cooldown`. | Decided |
 | T15 | Supply-chain settings (added after Semgrep's first CI run flagged their absence, 7 blocking findings): `pnpm-workspace.yaml` sets `minimumReleaseAge: 10080` (no version younger than 7 days), `trustPolicy: no-downgrade` (refuse a version with weaker publish-trust evidence than an earlier one) and `blockExoticSubdeps: true` (transitive deps only from the registry); `.npmrc` sets `min-release-age=7`. The lockfile was re-resolved from scratch under these rules: 708 packages, **0 younger than 7 days** (checked against registry publish times). | Assumed (Semgrep rule) |
-| T16 | **Trust-policy exemption, version-exact: `undici-types@6.21.0`.** Required by every `@types/node` 22.x (`~6.21.0`). Evidence: published 2024-11-13 by `matteo.collina` (Undici lead maintainer) before the project adopted npm provenance; pnpm compares by publish date, and later-published versions on other release lines carry provenance, so this older release looks like a "downgrade". Not a takeover signal. Removing the exemption means leaving Node 22 type definitions. | **Owner to confirm** |
+| T16 | **Trust-policy exemption, version-exact: `undici-types@6.21.0`.** Required by every `@types/node` 22.x (`~6.21.0`). Evidence: published 2024-11-13 by `matteo.collina` (Undici lead maintainer) before the project adopted npm provenance; pnpm compares by publish date, and later-published versions on other release lines carry provenance, so this older release looks like a "downgrade". Not a takeover signal. Removing the exemption means leaving Node 22 type definitions. **Owner-approved 2026-12-01**, exact version only, commented in `pnpm-workspace.yaml`. Remove when `@types/node` moves to a line that doesn't need it. **Re-check at M7** with the minimatch advisory. | Decided |
+| T17 | **Urgent updates vs the 7-day minimum.** `minimumReleaseAgeExclude` is used only with the owner's prior approval, each time. The request names the exact package and patched version, the advisory ID and severity, and the version's publish date and publisher. Each approved use is recorded here with a removal condition. `minimumReleaseAge` itself is never lowered. Current exclusions: **none**. | Decided |
 
 ## Dependencies added (M0)
 
@@ -88,7 +89,7 @@ Notable transitive dependency: `noxcturnal` (0.1.13 after re-resolution) comes f
 Expo maintainer). Checked because the name was unfamiliar; legitimate.
 
 Known advisory at M0 (below the high/critical gate): **moderate**, `minimatch` < 11.0.1 (ReDoS via glob
-amplification), via `expo > @expo/fingerprint`. Build-time tool only. **Accepted by the owner for now; re-check at M7.**
+amplification), via `expo > @expo/fingerprint`. Build-time tool only. **Accepted by the owner for now; re-check at M7.** (Since M1 the same advisory is also reached via `eslint > minimatch@10.2.6`.)
 
 ## Rulings for M1 (recorded at M0 review)
 
@@ -97,3 +98,37 @@ amplification), via `expo > @expo/fingerprint`. Build-time tool only. **Accepted
 | R1 | `pnpm db:migrate` uses a custom runner: one transaction per file, records each applied file with its SHA-256, refuses if an applied file's checksum changed, never drops anything, never loads fixtures, runs only as the migration owner. | Decided |
 | R2 | `pnpm db:test` calls `database/run_all.sh` unchanged. | Decided |
 | R3 | A guard in the root script (not inside `database/`) refuses `db:test`/`run_all.sh` unless the target is the local compose database. It must never be pointable at staging or production. | Decided |
+
+## M1: database tooling
+
+| # | Item | Status |
+|---|---|---|
+| D1 | The runner records applied files in `migrations.applied` (own schema, no grants to any service role) with SHA-256, time and the applying user, and holds an advisory lock so two deploys cannot migrate at once. | Assumed |
+| D2 | "Migration owner" check: refuses any `app_*` role; if schema `app` exists the connecting user must own it (or be superuser); on an empty database it must be superuser or have CREATEROLE (001 creates roles). | Assumed |
+| D3 | The runner applies each file as one multi-statement query inside `BEGIN/COMMIT`, then resets `search_path`, matching `run_all.sh` (one psql session per file). 001-006 contain no psql meta-commands and nothing that cannot run in a transaction (checked). | Assumed |
+| D4 | **Local-only guard**: compose Postgres runs with `cluster_name=winfield-local-compose`. `db:test`, `db:roles:local`, `db:types` and the tooling tests use fixed connection details (127.0.0.1:5432, local superuser) that cannot be configured, and refuse unless the server reports that marker. `db:test` also strips every inherited `PG*` variable before calling `run_all.sh` and refuses `TEST_DB` other than `winfield_test`. Verified against a plain Postgres on the same port (all three refused, nothing created) and with hostile `PGHOST/PGPORT/PGUSER/PGDATABASE` (ignored). | Decided (R3) |
+| D5 | `db:test` = guard → `database/run_all.sh` (unchanged) → added suites `database/tests/*_test.py` → tooling integration tests (`*.db-test.*`, runner and pools). The summary counts database tests separately. | Decided (R2) |
+| D6 | New database suite `database/tests/concurrency_test.py` (closes S6): four concurrent writer sessions × 25 events keep `seq` contiguous and the hash chain valid; the same `client_event_id` from four sessions is stored once. | Assumed |
+| D7 | `pnpm db:roles:local` gives `app_api/engine/ingest/auth` LOGIN with the password in each role's `DATABASE_URL_*` (distinct per role) and applies setup guide Part 6.1 limits exactly. `app_readonly` gets no local login (no service uses it). | Assumed |
+| D8 | Kysely types: `packages/shared/src/db/schema.ts`, generated by `pnpm db:types` from a scratch database migrated by the runner (never from someone's dev DB). Monthly partitions (`observations_YYYY_MM`) and the `migrations` schema are excluded so the file does not change month to month. CI runs `pnpm db:types:check` and fails on drift (verified by hand-editing a type). | Assumed |
+| D9 | Pools live in `@winfield/shared/db`, a server-only subpath export, rather than a new `packages/db`, to keep the addendum §B layout. The mobile app must never import it. | Assumed |
+| D10 | `createPool(role)` reads only that role's variable (never `DATABASE_URL_MIGRATE`); `verifyPoolRole` fails startup unless the login is exactly that role, not superuser, not BYPASSRLS. `createDb` qualifies every table with schema `app` (`withSchema`), so queries never depend on `search_path`. | Assumed |
+| D11 | Services (api, worker, ingest) are not wired to the database yet; each gets its pool when it first needs data (api/auth in M2). `withUser` arrives with authentication in M2, as the milestone table places it. | Assumed |
+
+## Dependencies added (M1)
+
+Checked as in M0: official repository, package age, no install scripts, version at least 7 days old.
+Lockfile after M1: 741 packages, **0 younger than 7 days**.
+
+| Package | Version | Where | Why | Approval |
+|---|---|---|---|---|
+| pg | 8.23.1 | shared, root dev | PostgreSQL driver (addendum §B: Kysely over pg); root scripts use it for the runner and guard | Stack |
+| kysely | 0.29.9 | shared, root dev | Typed SQL (addendum §B); root copy is kysely-codegen's peer | Stack |
+| kysely-codegen | 0.20.0 | root dev | Generates Kysely types from the schema | Approved list |
+| @types/pg | 8.23.1 | shared, root dev | Type definitions for pg | Stack (TypeScript) |
+
+## Open security items (M1)
+
+| # | Item | Status |
+|---|---|---|
+| V1 | **Critical advisory GHSA-ghv9-86vm-4v8m**: `cross-spawn` 7.0.6 (via `eslint`, dev only), command injection on Windows when spawning batch files. Present on `main` too (the advisory postdates the M0 merge), so the `pnpm audit --audit-level high` gate now fails on every branch. Fix `cross-spawn` 7.1.0 was published 2026-11-28 by `satazor` (same publisher as 7.0.6, no provenance on either), so it is under the 7-day minimum until 2026-12-05T18:48Z. Using it before then needs `minimumReleaseAgeExclude`, which needs owner approval (T17). **Not applied.** | **Open: owner decision** |
