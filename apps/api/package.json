@@ -12,9 +12,17 @@
     "@nestjs/common": "12.5.0",
     "@nestjs/core": "12.5.0",
     "@nestjs/platform-fastify": "12.5.0",
+    "@node-rs/argon2": "2.2.2",
     "@winfield/shared": "workspace:*",
+    "jose": "6.2.18",
+    "kysely": "0.29.9",
+    "otplib": "13.6.0",
+    "pg": "8.23.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
     "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1"
   }
 }
