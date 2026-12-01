@@ -132,6 +132,7 @@ export interface CropCycles {
 }
 
 export interface CropPrograms {
+  base_program_id: string | null;
   crop_id: string;
   id: Generated<string>;
   name: string;
@@ -301,7 +302,10 @@ export interface Observations {
 }
 
 export interface Products {
+  approved_at: Timestamp | null;
+  approved_by: string | null;
   content: Json;
+  created_by: string | null;
   id: Generated<string>;
   kind: string;
   name: string;
@@ -310,9 +314,11 @@ export interface Products {
 
 export interface ProgramVersions {
   authored_by: string;
+  base_version_id: string | null;
   content: Json;
   created_at: Generated<Timestamp>;
   id: Generated<string>;
+  overrides: Json | null;
   program_id: string;
   published_at: Timestamp | null;
   reviewed_by: string | null;
@@ -379,7 +385,10 @@ export interface SystemSettings {
 }
 
 export interface Threats {
+  approved_at: Timestamp | null;
+  approved_by: string | null;
   content: Json;
+  created_by: string | null;
   id: Generated<string>;
   key: string;
   kind: string;

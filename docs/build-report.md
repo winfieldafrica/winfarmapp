@@ -190,5 +190,50 @@ Items deliberately not built so far, the milestone that delivers each, and what 
 | Compliance engine, closure, traceability export | Spec §5.2, §9 | M10 | Owner: score weights sign-off (proposals in place) |
 | Sensor and weather ingestion | Spec §10 | M11 | Owner: sensor vendors, weather source |
 | Retention jobs | Addendum §H | M12 | Owner + counsel: retention periods |
+| Supply-batch override layer (fourth layer, one cycle, agronomist only) | Spec §4.1 #4, M3-8 | M4 | — |
+| Readings schedule in the program schema (data compliance) | Spec §9.1, M3-14 | Next schema_version | Owner: whether programs carry one |
+| Meaning of `warn`/`critical` in target bands confirmed | M3-1 | Before M6 alert generation | Owner confirmation |
 | Removal of the GHSA-ghv9-86vm-4v8m audit ignore | V1 | Own PR on/after 2026-12-05 | 7-day minimum for cross-spawn 7.1.0 |
 | Re-check minimatch advisory and `undici-types` exemption | V1, T16 | M7 | — |
+## M3: Crop catalog and program authoring
+
+**Status: built; acceptance tests pass locally. CI result: see PR.**
+
+### Built
+
+- `program.schema.json` (addendum §D) with a validator that names the exact location of every problem, semantic
+  validation (all §D rules plus spec-derived ones), and the override-layer merge. Pure functions in
+  `@winfield/shared/program`; schema at save, semantics at submit and approval.
+- Migration `008_catalog_authoring.sql` (001–007 untouched): `TEST-` crops must be demo; a demo crop can never become
+  real; `cycle_type` fixed; maker-checker for the threat library and products; one program per scope; override-layer
+  links; and two maker-checker gaps closed (only the author edits/submits a draft; content frozen in review).
+- Catalog API (24 routes): crops, varieties, threats, products (create, approve by a second agronomist, retire),
+  programs, versions (create from content, copy or base + overrides; edit draft; submit; approve; send back with a
+  reason; retire), dry-run validation, and layer resolution.
+
+### Ran (local)
+
+| Command | Result |
+|---|---|
+| `pnpm db:test` | baseline **99/99**; baseline again with 007 and 008 **99/99**; 007 **32/32**; 008 **33/33**; concurrency **2/2** (database tests **166/166**); integration **77/77** (M2 53 + catalog 24) |
+| `pnpm test` | **45/45** (adds 19 program validation and override tests) |
+| lint, typecheck, types drift check, baseline check, audit gate | pass |
+
+Acceptance tests (through HTTP, `apps/api/test/catalog.db-test.ts`):
+
+- **Invalid or contradictory programs are rejected with precise messages**: unknown fields and missing sections at
+  save (e.g. `stages[0].targets[0].colour: unknown field`); min above max, a window outside its stage and no critical
+  control point at submission, each with its exact path; unknown or unapproved threats named.
+- **Author cannot approve their own version**: through the API (403 `maker_checker`) and directly in the database.
+- **Approved versions cannot be edited**: API 409, database refuses; a new version leaves the approved one unchanged.
+- **A demo crop cannot be activated on a real farm**: refused with `allow_demo_cycles` off; the same steps succeed
+  only when it is on; a demo crop can never be made real.
+
+Defects found while testing and fixed: the "less specific base" rule let a variety-only program be the base of a
+region-only one (NULL comparison); the first version of the `is_demo` rule broke a baseline test (now one-directional:
+demo → real forbidden); a service error was relabelled by the database-error mapper.
+
+### Not done
+
+- Supply-batch overrides (fourth layer): need cycles (M4).
+- Readings schedule in the program schema: owner decision (assumptions M3-14).

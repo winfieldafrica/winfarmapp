@@ -13,6 +13,10 @@
     "./db": {
       "types": "./dist/db/index.d.ts",
       "default": "./dist/db/index.js"
+    },
+    "./program": {
+      "types": "./dist/program/index.d.ts",
+      "default": "./dist/program/index.js"
     }
   },
   "scripts": {
@@ -20,6 +24,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "ajv": "8.20.0",
     "kysely": "0.29.9",
     "pg": "8.23.1",
     "zod": "4.6.7"
