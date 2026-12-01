@@ -44,12 +44,14 @@ const run = (label, cmd, args, extraEnv = {}) => {
   const db = /(\d+)\/(\d+) passed/.exec(out);
   const vt = /Tests\s+(?:\d+ failed \| )?(\d+) passed \((\d+)\)/.exec(out);
   const m = db ?? vt;
+  const filesFailed = /Test Files\s+(\d+) failed/.exec(out);
   results.push({
     label,
     ok: r.status === 0,
     isDb: Boolean(db),
     passed: m ? Number(m[1]) : 0,
     total: m ? Number(m[2]) : 0,
+    filesFailed: filesFailed ? Number(filesFailed[1]) : 0,
   });
 };
 
@@ -92,6 +94,8 @@ for (const f of readdirSync(`${root}/database/tests`)
   .filter((f) => /_test\.py$/.test(f))
   .sort())
   run(`database/tests/${f}`, 'python3', [`database/tests/${f}`], { PGDATABASE: TEST_DB });
+// The integration tests import the workspace packages through their built output (a clean clone has none yet).
+run('build workspace packages', 'pnpm', ['--filter', './packages/*', 'run', 'build']);
 run('integration tests (migration runner, pools, API)', 'pnpm', [
   'exec',
   'vitest',
@@ -104,7 +108,9 @@ console.log('\n=== db:test summary ===');
 let failed = false;
 for (const r of results) {
   failed ||= !r.ok;
-  console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.label}${r.total ? `: ${r.passed}/${r.total}` : ''}`);
+  console.log(
+    `${r.ok ? 'PASS' : 'FAIL'}  ${r.label}${r.total ? `: ${r.passed}/${r.total}` : ''}${r.filesFailed ? ` (${r.filesFailed} test file(s) failed to run)` : ''}`,
+  );
 }
 const db = results.filter((r) => r.isDb && !r.label.includes(' again, with '));
 console.log(

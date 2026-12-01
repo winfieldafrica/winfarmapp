@@ -39,6 +39,14 @@ describe('field encryption (MFA secrets)', () => {
     expect(() => f.decrypt(tampered)).toThrow();
     expect(() => new FieldEncryption(randomBytes(32).toString('base64')).decrypt(c)).toThrow();
   });
+  it('rejects a truncated record and a shortened authentication tag', () => {
+    const f = new FieldEncryption(key);
+    const c = f.encrypt('secret');
+    expect(() => f.decrypt(c.subarray(0, 20))).toThrow(/truncated/);
+    // Keep only 4 tag bytes (a truncation attack): must fail, not verify against a short tag.
+    const shortTag = Buffer.concat([c.subarray(0, 13), c.subarray(13, 17), c.subarray(29)]);
+    expect(() => f.decrypt(shortTag)).toThrow();
+  });
   it('rejects keys that are not 32 bytes', () => {
     expect(() => new FieldEncryption(randomBytes(16).toString('base64'))).toThrow(/32 bytes/);
   });

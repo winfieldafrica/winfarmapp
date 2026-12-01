@@ -124,7 +124,7 @@ the same check dated 2026-12-06 fails (unit test), and an undocumented ignore fa
 | Command | Result |
 |---|---|
 | `pnpm db:test` | baseline **99/99**; baseline again with 007 **99/99**; 007 suite **32/32**; concurrency **2/2** (database tests **133/133**); integration **53/53** (runner 9, pools 11, API 33) |
-| `pnpm test` | **25/25** (adds 12 security unit tests: argon2id parameters, AES-GCM tamper detection, token purpose separation, rate limiter, config) |
+| `pnpm test` | **26/26** (adds 13 security unit tests: argon2id parameters, AES-GCM tamper detection, token purpose separation, rate limiter, config) |
 | `pnpm lint` / `pnpm typecheck` | clean / 0 errors |
 | `pnpm db:types:check`, `check:db-baseline`, `check:audit-ignores` | pass |
 | `pnpm audit --audit-level high` | exit 0 (critical GHSA-ghv9-86vm-4v8m ignored until 2026-12-05; moderate minimatch reported) |
@@ -142,6 +142,11 @@ API acceptance tests (all in `apps/api/test/api.db-test.ts`, through HTTP):
   newest token too; other sessions survive; one audit row.
 - **Invitations**: second use → `invitation_used`; after expiry → `invitation_expired` (no account created);
   staff invitations likewise; only SHA-256 stored; existing accounts must be signed in as themselves.
+
+First CI run: two failures, both fixed. (1) Semgrep flagged AES-GCM decryption without a pinned tag length
+(a truncated-tag forgery risk); the tag length is now pinned to 16 bytes in both directions, with a unit test that a
+shortened tag is refused. (2) The database job could not load `@winfield/shared/db` on a clean checkout (no built
+packages); `db:test` now builds the workspace packages first. Reproduced locally (same error), then passing.
 
 Defects found and fixed while testing: Winfield staff without the needed role got 404 instead of 403; a token
 revoked with its family was re-reported as "reuse"; signing in as the wrong person to accept an invitation gave
