@@ -35,10 +35,17 @@ describe('pnpm db:migrate runner', () => {
     await recreateLocalDb(DB);
   });
 
-  it('applies 001-006 in order from an empty database and records each SHA-256', async () => {
+  it('applies every migration in order from an empty database and records each SHA-256', async () => {
     const applied = await migrate({ url, log: quiet });
     expect(applied).toEqual(baseline);
-    expect(baseline).toHaveLength(6);
+    expect(baseline.slice(0, 6)).toEqual([
+      '001_roles_extensions.sql',
+      '002_schema.sql',
+      '003_functions_triggers.sql',
+      '004_observation_partitions.sql',
+      '005_rls_grants.sql',
+      '006_supporting_tables.sql',
+    ]);
     const rows = await query('SELECT filename, sha256 FROM migrations.applied ORDER BY filename');
     expect(rows).toEqual(
       baseline.map((f) => ({
@@ -71,7 +78,7 @@ describe('pnpm db:migrate runner', () => {
       join(dir, '003_functions_triggers.sql'),
       readFileSync(join(dir, '003_functions_triggers.sql'), 'utf8') + '\n-- edited\n',
     );
-    writeFileSync(join(dir, '007_new.sql'), 'CREATE TABLE app.runner_probe(id int);');
+    writeFileSync(join(dir, '999_new.sql'), 'CREATE TABLE app.runner_probe(id int);');
     await expect(migrate({ url, dir, log: quiet })).rejects.toThrow(
       /003_functions_triggers\.sql changed after it was applied/,
     );
@@ -97,15 +104,15 @@ describe('pnpm db:migrate runner', () => {
 
   it('rolls back a failing file completely and records nothing for it', async () => {
     const dir = copyBaseline();
-    writeFileSync(join(dir, '007_broken.sql'), 'CREATE TABLE app.should_not_exist(id int);\nSELECT 1/0;');
+    writeFileSync(join(dir, '999_broken.sql'), 'CREATE TABLE app.should_not_exist(id int);\nSELECT 1/0;');
     await expect(migrate({ url, dir, log: quiet })).rejects.toThrow(
-      /007_broken\.sql failed and was rolled back/,
+      /999_broken\.sql failed and was rolled back/,
     );
     expect(await query(`SELECT to_regclass('app.should_not_exist') AS t`)).toEqual([{ t: null }]);
-    expect(await query(`SELECT filename FROM migrations.applied WHERE filename = '007_broken.sql'`)).toEqual(
+    expect(await query(`SELECT filename FROM migrations.applied WHERE filename = '999_broken.sql'`)).toEqual(
       [],
     );
-    expect((await query('SELECT count(*)::int AS n FROM migrations.applied'))[0].n).toBe(6);
+    expect((await query('SELECT count(*)::int AS n FROM migrations.applied'))[0].n).toBe(baseline.length);
   });
 
   it('refuses to run as a service role', async () => {

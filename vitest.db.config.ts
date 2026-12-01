@@ -4,7 +4,11 @@ import { defineConfig } from 'vitest/config';
 // the local-only guard first. Files run one at a time: they share one Postgres cluster.
 export default defineConfig({
   test: {
-    include: ['scripts/tests/**/*.db-test.mjs', 'packages/*/src/**/*.db-test.ts'],
+    include: [
+      'scripts/tests/**/*.db-test.mjs',
+      'packages/*/src/**/*.db-test.ts',
+      'apps/*/test/**/*.db-test.ts',
+    ],
     environment: 'node',
     fileParallelism: false,
     testTimeout: 60_000,

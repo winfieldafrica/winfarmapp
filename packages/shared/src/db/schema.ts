@@ -321,6 +321,7 @@ export interface ProgramVersions {
 }
 
 export interface RefreshTokens {
+  amr: Generated<string[]>;
   device_label: string | null;
   expires_at: Timestamp;
   family_id: string;
@@ -341,6 +342,18 @@ export interface ScoutingRecords {
   observed_at: Timestamp;
   severity: number;
   threat_id: string;
+}
+
+export interface StaffInvites {
+  accepted_at: Timestamp | null;
+  accepted_user_id: string | null;
+  created_at: Generated<Timestamp>;
+  email: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  invited_by: string;
+  token_hash: Buffer;
+  winfield_role: string;
 }
 
 export interface SupplyBatches {
@@ -376,8 +389,10 @@ export interface Threats {
 
 export interface UserCredentials {
   failed_attempts: Generated<number>;
+  failed_window_start: Timestamp | null;
   locked_until: Timestamp | null;
   mfa_enabled: Generated<boolean>;
+  mfa_last_step: Int8 | null;
   mfa_secret_enc: Buffer | null;
   password_changed_at: Generated<Timestamp>;
   password_hash: string;
@@ -439,6 +454,7 @@ export interface DB {
   program_versions: ProgramVersions;
   refresh_tokens: RefreshTokens;
   scouting_records: ScoutingRecords;
+  staff_invites: StaffInvites;
   supply_batches: SupplyBatches;
   system_settings: SystemSettings;
   threats: Threats;
