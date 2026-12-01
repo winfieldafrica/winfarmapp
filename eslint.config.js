@@ -28,6 +28,31 @@ export default tseslint.config(
     rules: { '@typescript-eslint/no-extraneous-class': ['error', { allowWithDecorator: true }] },
   },
   {
+    // Addendum §C.3: every API database call goes through DbService.withUser / withAuth. Nothing else in the
+    // API may reach a pool. (Type-only imports are fine; the bootstrap CLI uses its own app_auth pool.)
+    files: ['apps/api/src/**/*.ts'],
+    ignores: ['apps/api/src/db/**', 'apps/api/src/cli/**'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@winfield/shared/db',
+              message: 'Use DbService.withUser/withAuth (addendum §C.3).',
+              allowTypeImports: true,
+            },
+            {
+              name: 'pg',
+              message: 'Use DbService.withUser/withAuth (addendum §C.3).',
+              allowTypeImports: true,
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['apps/console/**/*.{ts,tsx}', 'apps/mobile/**/*.{ts,tsx}'],
     languageOptions: { globals: { ...globals.browser } },
   },
@@ -91,6 +116,11 @@ export default tseslint.config(
   {
     files: ['packages/rules/src/**/*.test.ts'],
     rules: { 'no-restricted-imports': 'off' },
+  },
+  {
+    // Tests only: response bodies are untyped JSON and fixtures are known to exist. Production code stays strict.
+    files: ['**/*.test.ts', '**/*.db-test.ts', 'apps/*/test/**/*.ts'],
+    rules: { '@typescript-eslint/no-explicit-any': 'off', '@typescript-eslint/no-non-null-assertion': 'off' },
   },
   prettier,
 );

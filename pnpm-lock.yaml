@@ -65,6 +65,9 @@ importers:
       '@winfield/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      fastify:
+        specifier: 5.12.8
+        version: 5.12.8
       jose:
         specifier: 6.2.18
         version: 6.2.18
