@@ -3,7 +3,7 @@
 // 2. database/run_all.sh, unchanged, with every PG* variable forced to the local compose values so that
 //    nothing inherited from the shell can redirect psql. TEST_DB is forced to winfield_test.
 // 3. Added database suites: database/tests/*_test.py (new files only; the baseline is never edited).
-// 4. Tooling integration tests (*.db-test.*): migration runner and per-role pools.
+// 4. Integration tests (*.db-test.*): migration runner, per-role pools and the API against a migrated database.
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
@@ -92,7 +92,7 @@ for (const f of readdirSync(`${root}/database/tests`)
   .filter((f) => /_test\.py$/.test(f))
   .sort())
   run(`database/tests/${f}`, 'python3', [`database/tests/${f}`], { PGDATABASE: TEST_DB });
-run('tooling integration tests (runner, pools)', 'pnpm', [
+run('integration tests (migration runner, pools, API)', 'pnpm', [
   'exec',
   'vitest',
   'run',
