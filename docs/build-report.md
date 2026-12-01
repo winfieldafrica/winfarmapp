@@ -157,6 +157,44 @@ revoked with its family was re-reported as "reuse"; signing in as the wrong pers
 - Breached-password check; MFA reset; Redis rate-limit store; email provider; password reset; account deletion;
   cookie/CSRF web sessions; deactivation and role-management endpoints.
 
+## M2 follow-ups (owner decisions of 2026-12-01)
+
+Built: breached-password check (Option A, k-anonymity range API, fail open with a warning), Redis rate-limit store
+(`ioredis`, mandatory in production), farm invitations 7 days / staff 72 hours, `TRUST_PROXY_HOPS` (off by default).
+
+Ran (local): `pnpm test` 31/31 (adds 5: only the 5-character prefix is sent, padding rows ignored, network
+failure → "could not check", production config rules, proxy bound); `pnpm db:test` database 133/133, integration
+58/58 (adds 3 Redis limiter tests against compose Redis, including two instances sharing one count, and 2 API tests:
+a breached password is refused with no account created; invitation lifetimes 168 h / 72 h). The live breached-password
+service is blocked from the build environment, so the real HTTP call has not been exercised here; CI runners can
+reach it (the CI bootstrap step now uses random passwords).
+
+## Not yet built: where each item lands
+
+Items deliberately not built so far, the milestone that delivers each, and what (if anything) it waits for.
+
+| Item | Source | Lands in | Waits for |
+|---|---|---|---|
+| Email provider adapter (invitations, resets); production refuses to start without one | Guide Part 2, M2-12 | M12 (adapter interface exists since M2) | Owner: provider choice and sender domain |
+| Password reset (request + token + reset) | Addendum §E | M9 (with console sign-in) | Email provider |
+| MFA reset / recovery (lost phone) | M2-6 | M9 (super-admin procedure in the console) | Owner: recovery procedure (who may reset, what evidence) |
+| User deactivation, role changes, staff list endpoints | Spec §14 console | M9 | — |
+| Account self-deletion / anonymisation (store requirement) | Addendum §H, §K.7 | M12 | Legal review of anonymisation |
+| Cookie sessions with CSRF for Owner web and console | Addendum §G.1 | M8 (Owner web), M9 (console) | — |
+| Manager MFA (optional) / SMS sign-in | Addendum §G.3 | Not scheduled | Owner decision (G.3 #1) |
+| Breached-password check on password change | M2-2 | M9 (with password reset/change) | — |
+| Supply batches, cycles, activation, entitlement | Spec §3, §5 | M4 | — |
+| Expected-step generation, rules engine, worker, alerts | Spec §6–§8 | M4 (generation), M6 | — |
+| Event sync, media upload + ClamAV, S3 store in compose | Addendum §F, §G.1 | M5 | Owner: S3-compatible image choice (candidates at M5) |
+| Mobile app, Owner experience, console UI | Spec §14 | M7, M8, M9 | Owner: bundle identifier before EAS (M12) |
+| Compliance engine, closure, traceability export | Spec §5.2, §9 | M10 | Owner: score weights sign-off (proposals in place) |
+| Sensor and weather ingestion | Spec §10 | M11 | Owner: sensor vendors, weather source |
+| Retention jobs | Addendum §H | M12 | Owner + counsel: retention periods |
+| Supply-batch override layer (fourth layer, one cycle, agronomist only) | Spec §4.1 #4, M3-8 | M4 | — |
+| Readings schedule in the program schema (data compliance) | Spec §9.1, M3-14 | Next schema_version | Owner: whether programs carry one |
+| Meaning of `warn`/`critical` in target bands confirmed | M3-1 | Before M6 alert generation | Owner confirmation |
+| Removal of the GHSA-ghv9-86vm-4v8m audit ignore | V1 | Own PR on/after 2026-12-05 | 7-day minimum for cross-spawn 7.1.0 |
+| Re-check minimatch advisory and `undici-types` exemption | V1, T16 | M7 | — |
 ## M3: Crop catalog and program authoring
 
 **Status: built; acceptance tests pass locally. CI result: see PR.**
