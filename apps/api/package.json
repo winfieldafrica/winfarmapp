@@ -9,9 +9,9 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
-    "@nestjs/common": "12.5.0",
-    "@nestjs/core": "12.5.0",
-    "@nestjs/platform-fastify": "12.5.0",
+    "@nestjs/common": "12.6.0",
+    "@nestjs/core": "12.6.0",
+    "@nestjs/platform-fastify": "12.6.0",
     "@node-rs/argon2": "2.2.2",
     "@winfield/shared": "workspace:*",
     "fastify": "5.12.8",
