@@ -36,6 +36,37 @@ jobs:
       - name: Fail on high or critical advisories
         run: pnpm audit --audit-level high
 
+  database:
+    name: database (migrate, types, full suite)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: PostgreSQL 16 client and Python
+        run: |
+          psql --version | grep -q 'PostgreSQL) 16' || { sudo apt-get update && sudo apt-get install -y postgresql-client-16; }
+          psql --version && python3 --version
+      - run: docker compose up -d --wait postgres
+      - run: pnpm install --frozen-lockfile
+      - run: cp .env.example .env
+      - name: database/ matches the supplied baseline byte-for-byte
+        run: pnpm check:db-baseline
+      - name: pnpm db:migrate applies every file from an empty database
+        run: pnpm db:migrate | tee migrate-1.log && grep -qE '^[0-9]+ applied, 0 already up to date.$' migrate-1.log
+      - name: pnpm db:migrate is idempotent
+        run: pnpm db:migrate | tee migrate-2.log && grep -qE '^0 applied, [0-9]+ already up to date.$' migrate-2.log
+      - name: Kysely types match the migrated schema
+        run: pnpm db:types:check
+      - name: Full database suite (fails the build on any failing test)
+        run: pnpm db:test
+      - if: always()
+        run: docker compose down -v
+
   compose-and-health:
     name: docker compose up + /health on every service
     runs-on: ubuntu-24.04
