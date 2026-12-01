@@ -10,6 +10,9 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: local-dev-only
       POSTGRES_DB: winfield
+    # cluster_name marks this server as the local compose database; destructive local tooling refuses any
+    # server without it (scripts/lib/local-db.mjs).
+    command: ['postgres', '-c', 'cluster_name=winfield-local-compose']
     ports: ['127.0.0.1:5432:5432']
     volumes: ['pgdata:/var/lib/postgresql/data']
     healthcheck:

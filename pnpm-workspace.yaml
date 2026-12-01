@@ -11,4 +11,21 @@ trustPolicy: no-downgrade
 blockExoticSubdeps: true
 # Narrow, version-exact exemptions from trustPolicy, each with evidence in docs/assumptions.md (T15).
 trustPolicyExclude:
+  # undici-types@6.21.0 — required (~6.21.0) by every @types/node 22.x.
+  # Why: published 2024-11-13 by matteo.collina (Undici lead maintainer) before the project adopted npm
+  # provenance; pnpm compares by publish date and later releases on other lines carry provenance, so this
+  # older release reads as a "downgrade". Not a takeover signal. Owner-approved 2026-12-01 (assumptions T16).
+  # Remove when @types/node moves to a line that doesn't need it. Re-check at M7.
   - undici-types@6.21.0
+# minimumReleaseAgeExclude: intentionally absent. Every use needs owner approval first (assumptions T17).
+# Never lower minimumReleaseAge itself.
+
+# Audit ignores: exact GHSA IDs only, each with an expiry. Every entry must also be listed in
+# infra/audit-ignores.json; `pnpm check:audit-ignores` (CI) fails if the two differ or an expiry has passed.
+auditConfig:
+  ignoreGhsas:
+    # GHSA-ghv9-86vm-4v8m (critical, CVE-2026-137199): cross-spawn <7.1.0 command injection on Windows when
+    # spawning batch files. Here: dev-only (eslint > cross-spawn@7.0.6), Windows-only, lint tool, not in any
+    # service. Added 2026-12-01. Expires 2026-12-05: the fix 7.1.0 then passes the 7-day minimum release age;
+    # re-resolve the lockfile and remove this entry. Owner decision: docs/assumptions.md V1.
+    - GHSA-ghv9-86vm-4v8m

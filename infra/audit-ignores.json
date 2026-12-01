@@ -1,0 +1,12 @@
+[
+  {
+    "ghsa": "GHSA-ghv9-86vm-4v8m",
+    "severity": "critical",
+    "package": "cross-spawn",
+    "path": "eslint > cross-spawn@7.0.6 (dev only)",
+    "reason": "Dev-only lint tool; vulnerability is Windows-only (batch files via cmd.exe); not in any service or image. Fixed version 7.1.0 is younger than the 7-day minimum release age; owner chose to wait rather than exempt it.",
+    "added": "2026-12-01",
+    "expires": "2026-12-05",
+    "removal": "On or after 2026-12-05: re-resolve the lockfile with no exemption (cross-spawn >= 7.1.0) and delete this entry and the pnpm-workspace.yaml ignore, in their own PR."
+  }
+]
