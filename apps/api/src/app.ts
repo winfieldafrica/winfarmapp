@@ -15,6 +15,8 @@ import { MemoryRateLimiter, type RateLimiter } from './common/rate-limit.js';
 import type { ApiConfig } from './config.js';
 import { FieldEncryption } from './crypto/field-encryption.js';
 import { DbService } from './db/db.service.js';
+import { CatalogController } from './catalog/catalog.controller.js';
+import { CatalogService } from './catalog/catalog.service.js';
 import { FarmsController } from './farms/farms.controller.js';
 import { HealthController } from './health.controller.js';
 import { InvitesController } from './invites/invites.controller.js';
@@ -35,6 +37,7 @@ export const CONTROLLERS = [
   AuthController,
   InvitesController,
   FarmsController,
+  CatalogController,
 ];
 
 @Module({})
@@ -63,6 +66,7 @@ class AppModule {
         AuditService,
         AuthService,
         InvitesService,
+        CatalogService,
         { provide: APP_GUARD, useClass: AccessGuard },
         { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
         { provide: APP_FILTER, useClass: ErrorFilter },

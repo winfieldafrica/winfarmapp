@@ -112,3 +112,107 @@ export const setBlockManagersRequest = z.object({ user_ids: z.array(uuid).max(20
 export const farmIdParam = z.object({ farmId: uuid });
 export const blockIdParam = z.object({ blockId: uuid });
 export const memberParam = z.object({ farmId: uuid, userId: uuid });
+
+// ───────── Catalog and program authoring (M3) ─────────
+export const cycleType = z.enum(['SHORT_CYCLE', 'CONTINUOUS_HARVEST', 'PERENNIAL']);
+export const catalogStatus = z.enum(['UNVALIDATED', 'APPROVED', 'RETIRED']);
+export const versionStatus = z.enum(['DRAFT', 'IN_REVIEW', 'APPROVED', 'RETIRED']);
+
+export const createCropRequest = z.object({
+  name: z.string().trim().min(1).max(200),
+  cycle_type: cycleType,
+  is_demo: z.boolean().default(false),
+});
+export const createVarietyRequest = z.object({ name: z.string().trim().min(1).max(200) });
+export const crop = z.object({
+  id: uuid,
+  name: z.string(),
+  cycle_type: cycleType,
+  is_demo: z.boolean(),
+  is_active: z.boolean(),
+  varieties: z.array(z.object({ id: uuid, name: z.string() })),
+});
+
+const libraryContent = z.record(z.string(), z.unknown());
+export const createThreatRequest = z.object({
+  key: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/),
+  name: z.string().trim().min(1).max(200),
+  kind: z.enum(['pest', 'disease', 'disorder']),
+  content: libraryContent,
+});
+export const createProductRequest = z.object({
+  name: z.string().trim().min(1).max(200),
+  kind: z.enum(['fertiliser', 'crop_protection', 'other']),
+  content: libraryContent,
+});
+export const libraryEntry = z.object({
+  id: uuid,
+  name: z.string(),
+  kind: z.string(),
+  status: catalogStatus,
+  content: z.unknown(),
+  created_by: uuid.nullable(),
+  approved_by: uuid.nullable(),
+  key: z.string().optional(),
+});
+
+export const createProgramRequest = z.object({
+  crop_id: uuid,
+  variety_id: uuid.optional(),
+  region: z.string().trim().min(1).max(100).optional(),
+  name: z.string().trim().min(1).max(200),
+  base_program_id: uuid.optional(),
+});
+/** Exactly one way to start a version: full content, a copy of an existing version, or an override layer. */
+export const createVersionRequest = z.union([
+  z.object({ content: z.unknown() }).strict(),
+  z.object({ from_version_id: uuid }).strict(),
+  z.object({ base_version_id: uuid, overrides: z.record(z.string(), z.unknown()) }).strict(),
+]);
+export const updateVersionRequest = z.union([
+  z.object({ content: z.unknown() }).strict(),
+  z.object({ overrides: z.record(z.string(), z.unknown()), base_version_id: uuid.optional() }).strict(),
+]);
+export const returnVersionRequest = z.object({ reason: z.string().trim().min(10).max(2000) });
+export const validateRequest = z.object({ crop_id: uuid, content: z.unknown() });
+export const issue = z.object({ path: z.string(), message: z.string() });
+export const validationResult = z.object({ ok: z.boolean(), issues: z.array(issue) });
+export const programVersion = z.object({
+  id: uuid,
+  program_id: uuid,
+  version_no: z.number().int(),
+  status: versionStatus,
+  authored_by: uuid,
+  reviewed_by: uuid.nullable(),
+  published_at: z.string().nullable(),
+  base_version_id: uuid.nullable(),
+  overrides: z.unknown().nullable(),
+  content: z.unknown(),
+  validation: validationResult,
+});
+export const program = z.object({
+  id: uuid,
+  crop_id: uuid,
+  variety_id: uuid.nullable(),
+  region: z.string().nullable(),
+  name: z.string(),
+  base_program_id: uuid.nullable(),
+  versions: z.array(z.object({ id: uuid, version_no: z.number().int(), status: versionStatus })),
+});
+export const resolveQuery = z.object({
+  crop_id: uuid,
+  variety_id: uuid.optional(),
+  region: z.string().min(1).max(100).optional(),
+});
+export const resolveResponse = z.object({
+  program_id: uuid,
+  version_id: uuid,
+  version_no: z.number().int(),
+  layer: z.enum(['crop', 'variety', 'region', 'variety+region']),
+});
+
+export const cropIdParam = z.object({ cropId: uuid });
+export const programIdParam = z.object({ programId: uuid });
+export const versionIdParam = z.object({ versionId: uuid });
+export const entryIdParam = z.object({ entryId: uuid });
+export type ProgramCreate = z.infer<typeof createProgramRequest>;
