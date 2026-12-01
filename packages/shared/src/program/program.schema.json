@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://winfield.example/program.schema.json",
+  "title": "Winfield crop program content (addendum §D, schema_version 1)",
+  "description": "Structure only. Every number here comes from Winfield agronomists through the authoring workflow; this schema contains no agronomic values. Every object is closed (additionalProperties: false), so a document can contain no field the schema does not define.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "crop", "cycle_type", "provenance", "stages"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "crop": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "cycle_type": { "enum": ["SHORT_CYCLE", "CONTINUOUS_HARVEST", "PERENNIAL"] },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "authored_by"],
+      "properties": {
+        "source": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "authored_by": { "$ref": "#/$defs/uuid" },
+        "notes": { "type": "string", "maxLength": 4000 }
+      }
+    },
+    "stages": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "$ref": "#/$defs/stage" } }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "key": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$" },
+    "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "nonNegative": { "type": "number", "minimum": 0 },
+    "band": {
+      "description": "A target band. min/max bound the acceptable range. warn and critical are margins beyond min or max (0 <= warn <= critical) at which a deviation becomes a warning or critical. Semantic validation checks min < max and the margin order.",
+      "type": "object",
+      "required": ["min", "max", "warn", "critical"],
+      "properties": {
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "warn": { "type": "number", "minimum": 0 },
+        "critical": { "type": "number", "minimum": 0 }
+      }
+    },
+    "stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "name",
+        "order",
+        "duration_days",
+        "entry_marker",
+        "conditions",
+        "targets",
+        "irrigation",
+        "feeding_steps",
+        "scouting",
+        "health_checks",
+        "vulnerabilities"
+      ],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "order": { "type": "integer", "minimum": 1 },
+        "duration_days": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min", "target", "max"],
+          "properties": {
+            "min": { "type": "integer", "minimum": 0 },
+            "target": { "type": "integer", "minimum": 0 },
+            "max": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "entry_marker": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["description", "photo_required"],
+          "properties": { "description": { "$ref": "#/$defs/text" }, "photo_required": { "type": "boolean" } }
+        },
+        "conditions": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "allOf": [{ "$ref": "#/$defs/band" }],
+            "type": "object",
+            "unevaluatedProperties": false,
+            "required": ["metric"],
+            "properties": { "metric": { "enum": ["temperature", "humidity", "rainfall"] } }
+          }
+        },
+        "targets": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "allOf": [{ "$ref": "#/$defs/band" }],
+            "type": "object",
+            "unevaluatedProperties": false,
+            "required": ["metric", "persist_hours", "indicative_only"],
+            "properties": {
+              "metric": { "enum": ["ec", "ph", "soil_moisture", "tension", "npk_ratio"] },
+              "persist_hours": { "$ref": "#/$defs/nonNegative" },
+              "indicative_only": { "type": "boolean" }
+            }
+          }
+        },
+        "irrigation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["method", "frequency_days", "guidance"],
+          "properties": {
+            "method": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "frequency_days": { "type": "number", "exclusiveMinimum": 0 },
+            "guidance": { "$ref": "#/$defs/text" }
+          }
+        },
+        "feeding_steps": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "product_id",
+              "spec",
+              "rate",
+              "rate_unit",
+              "rate_tolerance_pct",
+              "window_days",
+              "critical"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/key" },
+              "product_id": { "oneOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "spec": { "$ref": "#/$defs/text" },
+              "rate": { "$ref": "#/$defs/nonNegative" },
+              "rate_unit": { "type": "string", "minLength": 1, "maxLength": 50 },
+              "rate_tolerance_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+              "window_days": {
+                "type": "array",
+                "prefixItems": [
+                  { "type": "integer", "minimum": 0 },
+                  { "type": "integer", "minimum": 0 }
+                ],
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "critical": { "type": "boolean" }
+            }
+          }
+        },
+        "scouting": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["every_days", "sample_plan", "threat_keys", "photo_if_severity_gte"],
+          "properties": {
+            "every_days": { "type": "number", "exclusiveMinimum": 0 },
+            "sample_plan": { "$ref": "#/$defs/text" },
+            "threat_keys": {
+              "type": "array",
+              "maxItems": 100,
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+            },
+            "photo_if_severity_gte": { "type": "integer", "minimum": 0, "maximum": 5 }
+          }
+        },
+        "health_checks": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "at_day", "criteria", "critical"],
+            "properties": {
+              "id": { "$ref": "#/$defs/key" },
+              "at_day": { "type": "integer", "minimum": 0 },
+              "criteria": { "$ref": "#/$defs/text" },
+              "critical": { "type": "boolean" }
+            }
+          }
+        },
+        "vulnerabilities": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["threat_key", "susceptibility", "rule_ref"],
+            "properties": {
+              "threat_key": { "type": "string", "minLength": 1, "maxLength": 100 },
+              "susceptibility": { "enum": ["LOW", "MEDIUM", "HIGH"] },
+              "rule_ref": { "type": "string", "maxLength": 200 }
+            }
+          }
+        }
+      }
+    }
+  }
+}
