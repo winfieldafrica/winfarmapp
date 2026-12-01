@@ -169,3 +169,28 @@ All from the approved list or the named stack; exact pins; at least 7 days old; 
 | jose | 6.2.18 | api | Ed25519 JWT signing/verification | Approved list |
 | fastify | 5.12.8 | api | Request/reply types (same version NestJS's Fastify adapter uses) | Stack |
 | kysely, pg, @types/pg | 0.29.9, 8.23.1, 8.23.1 | api | Already in the repo (M1); direct use in the API's database service | Stack |
+
+## M3: crop catalog and program authoring
+
+| # | Item | Status |
+|---|---|---|
+| M3-1 | `packages/shared/src/program/program.schema.json` expresses addendum §D as JSON Schema 2020-12. Every object is closed, so a document can contain no field the schema does not define. **Band semantics:** `min`/`max` bound the acceptable range; `warn` and `critical` are read as **margins beyond min or max** (0 ≤ warn ≤ critical). §D gives one value each, so this reading is an assumption; it decides how sensor and reading alerts fire in M6/M11. | **Owner to confirm** |
+| M3-2 | Condition metrics limited to `temperature`, `humidity`, `rainfall` (the observation metrics that are not targets); target metrics exactly as §D. Size limits on every list and text. Extending either is a `schema_version` change. | Assumed |
+| M3-3 | Schema validation at **save** (a draft must always be structurally valid); full semantic validation at **submit** and again at **approve** (a threat or product retired in between blocks approval). `GET` of a version shows the live result; `POST .../validate` is a dry run. | Assumed |
+| M3-4 | Semantic rules: all of §D, plus rules derived from the spec, not agronomy: NPK targets must be `indicative_only` (spec §10.6); step ids unique across the program; metrics unique within a stage; `crop` and `cycle_type` must match the program's crop. | Assumed |
+| M3-5 | `window_days` and `at_day` count from the **start of their stage**; a window must end within the stage's maximum duration. | Assumed |
+| M3-6 | **Maker-checker gaps found in the baseline and closed in 008** (001–006 untouched): any agronomist could edit another's draft, and the content of a version could change while IN_REVIEW, so a reviewer could approve their own edits. Now only the author edits or submits a draft, and content is frozen in review (send back to DRAFT to change it, with an audited reason). | Decided by the build (safer); please review |
+| M3-7 | Threat library and products get the same maker-checker as programs (author ≠ approver, approver an active agronomist); approved entries are immutable. To change one, retire it and add a new entry (threat keys never change because programs refer to them). Proper threat versioning is revisited with the risk engine in M6. | Assumed |
+| M3-8 | **Override layers** (spec §4.1): one program per (crop, variety, region); a variety or region program names a strictly less specific base program of the same crop. An override version stores its base version and a partial overlay; the merged document is what is stored, validated, approved and later snapshotted onto cycles. Merge is field by field: objects recursively, lists merged by identity (stages by `key`, steps and checks by `id`, targets and conditions by `metric`, vulnerabilities by `threat_key`), `$remove` deletes an item, anything else is replaced. The **supply-batch layer** (spec §4.1 #4, one cycle, agronomist only) needs cycles and arrives in M4. | Assumed |
+| M3-9 | Resolution order for crop/variety/region, most specific first: variety+region, region, variety, crop default (spec §4.1: the region layer overrides the variety layer). Only APPROVED versions count; the highest version number wins. | Assumed |
+| M3-10 | Demo crops: a crop named `TEST-…` must be a demo crop (constraint). A demo crop can **never** become a real crop; the safe direction (real → demo) stays allowed because the baseline suite relies on it. `cycle_type` is fixed at creation. Activation of a demo crop remains refused unless `allow_demo_cycles` is on (setup guide 7.2). | Decided by the build (safer) |
+| M3-11 | Catalog writes and approvals: **agronomists only** in the API (narrowest role; the database also lets a super admin insert, but program approval requires agronomists). Every Winfield role reads; farm users never see the catalog (they will read their program through the cycle snapshot). | Assumed |
+| M3-12 | `provenance.authored_by` inside the document is stamped by the server with the real author; a client value is ignored. | Assumed |
+| M3-13 | No agronomy in the repository: the only program content is `packages/shared/src/program/test-fixture.ts` (demo crop `TEST-Crop`, placeholder numbers, labelled "not agronomy"), excluded from the published build. | Decided (master prompt rule 1) |
+| M3-14 | §D defines no schedule for manual readings (data compliance, spec §9.1 15%). Not added: needs an owner decision on whether programs carry a readings schedule. | **Open** |
+
+### Dependencies added (M3)
+
+| Package | Version | Where | Why | Approval |
+|---|---|---|---|---|
+| ajv | 8.20.0 | shared | JSON Schema 2020-12 validation of program content (`program.schema.json`). Official `ajv-validator/ajv`; no install scripts; 7 months old; no provenance on any version, so the trust policy is satisfied without exemption | Approved list |
