@@ -11,7 +11,9 @@ import { AuditService } from './common/audit.service.js';
 import { type Clock, systemClock } from './common/clock.js';
 import { AuditInterceptor, ErrorFilter } from './common/http.js';
 import { LocalFileMailer, type Mailer } from './common/mailer.js';
-import { MemoryRateLimiter, type RateLimiter } from './common/rate-limit.js';
+import { MemoryRateLimiter, type RateLimiter, RedisRateLimiter } from './common/rate-limit.js';
+import { Redis } from 'ioredis';
+import { type BreachedPasswordChecker, HibpChecker, noBreachCheck } from './crypto/breached.js';
 import type { ApiConfig } from './config.js';
 import { FieldEncryption } from './crypto/field-encryption.js';
 import { DbService } from './db/db.service.js';
@@ -20,13 +22,20 @@ import { HealthController } from './health.controller.js';
 import { InvitesController } from './invites/invites.controller.js';
 import { InvitesService } from './invites/invites.service.js';
 import { OpenApiController } from './openapi.controller.js';
-import { API_CONFIG, CLOCK, MAILER, RATE_LIMITER } from './tokens.js';
+import { API_CONFIG, BREACHED, CLOCK, MAILER, RATE_LIMITER } from './tokens.js';
 
 export interface AppDeps {
   config: ApiConfig;
   mailer?: Mailer;
   clock?: Clock;
   rateLimiter?: RateLimiter;
+  breached?: BreachedPasswordChecker;
+}
+
+function rateLimiterFor(config: ApiConfig): RateLimiter {
+  if (config.RATE_LIMIT_STORE === 'redis' && config.REDIS_URL)
+    return new RedisRateLimiter(new Redis(config.REDIS_URL, { lazyConnect: false, maxRetriesPerRequest: 2 }));
+  return new MemoryRateLimiter();
 }
 
 export const CONTROLLERS = [
@@ -52,7 +61,12 @@ class AppModule {
       providers: [
         { provide: API_CONFIG, useValue: config },
         { provide: CLOCK, useValue: deps.clock ?? systemClock },
-        { provide: RATE_LIMITER, useValue: deps.rateLimiter ?? new MemoryRateLimiter() },
+        { provide: RATE_LIMITER, useValue: deps.rateLimiter ?? rateLimiterFor(config) },
+        {
+          provide: BREACHED,
+          useValue:
+            deps.breached ?? (config.BREACHED_PASSWORD_CHECK === 'hibp' ? new HibpChecker() : noBreachCheck),
+        },
         { provide: MAILER, useValue: deps.mailer ?? new LocalFileMailer('.local-mail') },
         { provide: FieldEncryption, useValue: new FieldEncryption(config.FIELD_ENCRYPTION_KEY) },
         {
@@ -96,5 +110,11 @@ export async function createApp(
     logger: ['error', 'warn'],
   });
   await app.init();
+  const limiter = app.get<RateLimiter>(RATE_LIMITER);
+  if (limiter instanceof RedisRateLimiter)
+    app
+      .getHttpAdapter()
+      .getInstance()
+      .addHook('onClose', () => limiter.close());
   return { app, routes };
 }

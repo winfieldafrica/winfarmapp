@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { TokenSigner } from './auth/jwt.js';
 import { MemoryRateLimiter } from './common/rate-limit.js';
 import { loadApiConfig } from './config.js';
+import { HibpChecker } from './crypto/breached.js';
 import { FieldEncryption } from './crypto/field-encryption.js';
 import { hashPassword, verifyPassword } from './crypto/passwords.js';
 import { randomToken, sha256 } from './crypto/tokens.js';
@@ -105,7 +106,10 @@ describe('config', () => {
     expect(loadApiConfig(base)).toMatchObject({
       RATE_LIMIT_LOGIN_PER_MIN: 5,
       RATE_LIMIT_API_PER_MIN: 120,
-      INVITE_TTL_HOURS: 72,
+      FARM_INVITE_TTL_HOURS: 168,
+      STAFF_INVITE_TTL_HOURS: 72,
+      TRUST_PROXY_HOPS: 0,
+      BREACHED_PASSWORD_CHECK: 'hibp',
     });
   });
   it('refuses per-process rate limits in production', () => {
@@ -115,5 +119,68 @@ describe('config', () => {
   });
   it('accepts single-line PEM keys with escaped newlines', () => {
     expect(loadApiConfig({ ...base, JWT_ACCESS_PUBLIC_KEY: 'a\\nb' }).JWT_ACCESS_PUBLIC_KEY).toBe('a\nb');
+  });
+});
+
+describe('breached-password check (Option A: k-anonymity range API)', () => {
+  // SHA-1("password") = 5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8
+  const fakeFetch = (body: string, ok = true) => {
+    const calls: { url: string; headers: Record<string, string> }[] = [];
+    const f = (async (url: string, init: { headers: Record<string, string> }) => {
+      calls.push({ url, headers: init.headers });
+      return { ok, text: async () => body } as Response;
+    }) as unknown as typeof fetch;
+    return { f, calls };
+  };
+
+  it('sends only the 5-character SHA-1 prefix, never the password or full hash', async () => {
+    const { f, calls } = fakeFetch('1E4C9B93F3F0682250B6CF8331B7EE68FD8:3861493\r\n');
+    expect(await new HibpChecker(f).isBreached('password')).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe('https://api.pwnedpasswords.com/range/5BAA6');
+    expect(new URL(calls[0]!.url).pathname).toBe('/range/5BAA6'); // 5 of 40 hex characters; nothing else
+    expect(calls[0]!.url).not.toContain('1E4C9B93F3F0682250B6CF8331B7EE68FD8');
+    expect(calls[0]!.headers['Add-Padding']).toBe('true');
+  });
+
+  it('reports not breached when the suffix is absent, and ignores padding rows (count 0)', async () => {
+    expect(
+      await new HibpChecker(fakeFetch('0000000000000000000000000000000000A:12').f).isBreached('password'),
+    ).toBe(false);
+    expect(
+      await new HibpChecker(fakeFetch('1E4C9B93F3F0682250B6CF8331B7EE68FD8:0').f).isBreached('password'),
+    ).toBe(false);
+  });
+
+  it('returns null (could not check) on a network error or an error response', async () => {
+    const failing = (async () => {
+      throw new Error('ECONNREFUSED');
+    }) as unknown as typeof fetch;
+    expect(await new HibpChecker(failing).isBreached('password')).toBeNull();
+    expect(await new HibpChecker(fakeFetch('', false).f).isBreached('password')).toBeNull();
+  });
+});
+
+describe('config decisions', () => {
+  const base = {
+    DATABASE_URL_API: 'postgres://a',
+    DATABASE_URL_AUTH: 'postgres://b',
+    JWT_ACCESS_PRIVATE_KEY: 'k',
+    JWT_ACCESS_PUBLIC_KEY: 'k',
+    FIELD_ENCRYPTION_KEY: 'k',
+    APP_BASE_URL: 'https://app.example',
+    EMAIL_FROM: 'x@example.com',
+  };
+  it('production requires the breached-password check and the Redis store with a URL', () => {
+    const prod = { ...base, NODE_ENV: 'production', RATE_LIMIT_STORE: 'redis', REDIS_URL: 'redis://r' };
+    expect(() => loadApiConfig(prod)).not.toThrow();
+    expect(() => loadApiConfig({ ...prod, BREACHED_PASSWORD_CHECK: 'off' })).toThrow(
+      /BREACHED_PASSWORD_CHECK must be "hibp"/,
+    );
+    expect(() => loadApiConfig({ ...base, RATE_LIMIT_STORE: 'redis' })).toThrow(/REDIS_URL is required/);
+  });
+  it('trusted proxy is off by default and bounded', () => {
+    expect(loadApiConfig(base).TRUST_PROXY_HOPS).toBe(0);
+    expect(() => loadApiConfig({ ...base, TRUST_PROXY_HOPS: '9' })).toThrow(/TRUST_PROXY_HOPS/);
   });
 });

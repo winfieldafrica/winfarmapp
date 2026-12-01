@@ -1,8 +1,10 @@
 /**
  * Fixed-window rate limiting (addendum §G.1 proposals: login 5/min/IP, API 120/min/user; configurable).
  * MemoryRateLimiter is per process and is refused in production by config (RATE_LIMIT_STORE must be redis there).
- * The Redis store needs a Redis client package, which awaits owner approval (docs/assumptions.md A-M2).
+ * RedisRateLimiter shares counters across all API instances (required in production). Windows use the Redis
+ * server's clock: INCR, and set the expiry on the first hit of a window, in one atomic script.
  */
+import type { Redis } from 'ioredis';
 export interface RateLimiter {
   hit(
     key: string,
@@ -30,5 +32,26 @@ export class MemoryRateLimiter implements RateLimiter {
 
   private prune(nowMs: number, windowMs: number) {
     for (const [k, w] of this.windows) if (nowMs - w.start >= windowMs) this.windows.delete(k);
+  }
+}
+
+const HIT = `
+local n = redis.call('INCR', KEYS[1])
+if n == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
+return {n, redis.call('PTTL', KEYS[1])}`;
+
+export class RedisRateLimiter implements RateLimiter {
+  constructor(private readonly redis: Redis) {}
+
+  async hit(key: string, limit: number, windowSeconds: number) {
+    const [count, pttl] = (await this.redis.eval(HIT, 1, `rl:${key}`, String(windowSeconds * 1000))) as [
+      number,
+      number,
+    ];
+    return { allowed: count <= limit, retryAfter: count <= limit ? 0 : Math.max(1, Math.ceil(pttl / 1000)) };
+  }
+
+  async close(): Promise<void> {
+    await this.redis.quit();
   }
 }

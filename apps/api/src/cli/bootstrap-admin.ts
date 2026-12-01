@@ -10,6 +10,7 @@ import { sql } from 'kysely';
 import { createInterface } from 'node:readline/promises';
 import { stdin, stdout } from 'node:process';
 import { single } from '../common/errors.js';
+import { HibpChecker, noBreachCheck } from '../crypto/breached.js';
 import { hashPassword } from '../crypto/passwords.js';
 
 export async function bootstrapSuperAdmin(
@@ -19,6 +20,13 @@ export async function bootstrapSuperAdmin(
   const email = api.email.parse(input.email);
   const password = api.password.parse(input.password);
   const displayName = api.displayName.parse(input.displayName);
+  const checker =
+    env['BREACHED_PASSWORD_CHECK'] === 'off' && env['NODE_ENV'] !== 'production'
+      ? noBreachCheck
+      : new HibpChecker();
+  const breached = await checker.isBreached(password);
+  if (breached) throw new Error('This password has appeared in a data breach. Choose a different one.');
+  if (breached === null) console.warn('warning: breached-password check unavailable; continuing without it');
   const pool = createPool('app_auth', { env, max: 1 });
   try {
     await verifyPoolRole(pool, 'app_auth');
