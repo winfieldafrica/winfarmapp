@@ -94,7 +94,11 @@ advisory V1, needs owner decision).**
 One real defect was found and fixed during the run: the typed query failed with `relation "farms" does not exist`
 because service roles do not have `app` on their search path; `createDb` now qualifies every table with `app`.
 
+Audit gate (owner decision V1): exact ignore for GHSA-ghv9-86vm-4v8m until 2026-12-05. `pnpm audit --audit-level high`
+→ exit 0, "1 critical (1 ignored)", the moderate minimatch still reported. `pnpm check:audit-ignores` passes today;
+the same check dated 2026-12-06 fails (unit test), and an undocumented ignore fails (checked by hand).
+
 ### Not done
 
-- Audit gate green: blocked on the owner's decision about V1.
+- Remove the GHSA-ghv9-86vm-4v8m ignore on or after 2026-12-05 (own PR, after re-resolving the lockfile).
 - Services are not yet connected to the database (planned for M2, assumptions D11).
