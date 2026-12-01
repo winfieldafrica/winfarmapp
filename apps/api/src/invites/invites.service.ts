@@ -1,15 +1,16 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { api } from '@winfield/shared';
 import { sql } from 'kysely';
 import type { Identity } from '../auth/access.js';
 import type { Clock } from '../common/clock.js';
-import { ApiError, conflict, forbidden, single } from '../common/errors.js';
+import { ApiError, badRequest, conflict, forbidden, single } from '../common/errors.js';
 import type { Mailer } from '../common/mailer.js';
 import type { ApiConfig } from '../config.js';
 import { hashPassword } from '../crypto/passwords.js';
 import { randomToken, sha256 } from '../crypto/tokens.js';
 import { DbService } from '../db/db.service.js';
-import { API_CONFIG, CLOCK, MAILER } from '../tokens.js';
+import type { BreachedPasswordChecker } from '../crypto/breached.js';
+import { API_CONFIG, BREACHED, CLOCK, MAILER } from '../tokens.js';
 
 /** Database refusals from accept_*_invite, mapped to user-safe errors. */
 function mapInviteError(err: unknown): never {
@@ -39,15 +40,29 @@ function mapInviteError(err: unknown): never {
 
 @Injectable()
 export class InvitesService {
+  private readonly log = new Logger('invites');
+
   constructor(
+    @Inject(BREACHED) private readonly breached: BreachedPasswordChecker,
     @Inject(DbService) private readonly db: DbService,
     @Inject(MAILER) private readonly mailer: Mailer,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
-  private expiry() {
-    return new Date(this.clock.now().getTime() + this.config.INVITE_TTL_HOURS * 3600_000);
+  private expiry(hours: number) {
+    return new Date(this.clock.now().getTime() + hours * 3600_000);
+  }
+
+  /** Breached-password check (Option A). Fails open, with a warning, if the service cannot be reached. */
+  private async rejectBreached(password: string) {
+    const breached = await this.breached.isBreached(password);
+    if (breached)
+      throw badRequest(
+        'password_breached',
+        'This password has appeared in a data breach. Choose a different one.',
+      );
+    if (breached === null) this.log.warn('breached-password check unavailable; password accepted without it');
   }
 
   /** Link carries the token in the fragment, which browsers never send to servers (keeps it out of access logs). */
@@ -79,7 +94,7 @@ export class InvitesService {
           email: input.email,
           token_hash: sha256(token),
           invited_by: me.userId,
-          expires_at: this.expiry(),
+          expires_at: this.expiry(this.config.FARM_INVITE_TTL_HOURS),
         })
         .returning(['id', 'email', 'expires_at'])
         .executeTakeFirstOrThrow();
@@ -87,7 +102,7 @@ export class InvitesService {
     await this.mailer.send({
       to: input.email,
       subject: 'You have been invited to a farm on Winfield',
-      text: `You have been invited as ${input.farm_role}. Accept within ${this.config.INVITE_TTL_HOURS} hours:\n${this.link('invite', token)}`,
+      text: `You have been invited as ${input.farm_role}. Accept within ${this.config.FARM_INVITE_TTL_HOURS / 24} days:\n${this.link('invite', token)}`,
     });
     return { id: row.id, email: row.email, expires_at: row.expires_at.toISOString() };
   }
@@ -102,7 +117,7 @@ export class InvitesService {
           winfield_role: input.winfield_role,
           token_hash: sha256(token),
           invited_by: me.userId,
-          expires_at: this.expiry(),
+          expires_at: this.expiry(this.config.STAFF_INVITE_TTL_HOURS),
         })
         .returning(['id', 'email', 'expires_at'])
         .executeTakeFirstOrThrow(),
@@ -110,12 +125,13 @@ export class InvitesService {
     await this.mailer.send({
       to: input.email,
       subject: 'Your Winfield staff account',
-      text: `You have been invited to Winfield as ${input.winfield_role}. Accept within ${this.config.INVITE_TTL_HOURS} hours:\n${this.link('staff-invite', token)}`,
+      text: `You have been invited to Winfield as ${input.winfield_role}. Accept within ${this.config.STAFF_INVITE_TTL_HOURS} hours:\n${this.link('staff-invite', token)}`,
     });
     return { id: row.id, email: row.email, expires_at: row.expires_at.toISOString() };
   }
 
   async acceptNew(token: string, displayName: string, password: string) {
+    await this.rejectBreached(password);
     const hash = await hashPassword(password);
     try {
       const r = await this.db.withAuth((tx) =>
@@ -152,6 +168,7 @@ export class InvitesService {
   }
 
   async acceptStaff(token: string, displayName: string, password: string) {
+    await this.rejectBreached(password);
     const hash = await hashPassword(password);
     try {
       const r = await this.db.withAuth((tx) =>

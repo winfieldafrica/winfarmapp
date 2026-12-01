@@ -91,8 +91,9 @@ jobs:
       - run: pnpm build
       - name: pnpm bootstrap:admin creates the first super admin, once
         run: |
-          printf 'admin@ci.example\nCI Admin\ncorrect horse battery staple\n' | pnpm bootstrap:admin | grep -q 'super admin created'
-          ! printf 'again@ci.example\nAgain\ncorrect horse battery staple\n' | pnpm bootstrap:admin
+          # Random passwords: a well-known phrase would (correctly) fail the breached-password check.
+          printf 'admin@ci.example\nCI Admin\n%s\n' "$(openssl rand -base64 24)" | pnpm bootstrap:admin | grep -q 'super admin created'
+          ! printf 'again@ci.example\nAgain\n%s\n' "$(openssl rand -base64 24)" | pnpm bootstrap:admin
       - name: Start services and check /health
         run: |
           (cd apps/api && node --env-file=../../.env dist/main.js &) 

@@ -15,6 +15,7 @@
     "@node-rs/argon2": "2.2.2",
     "@winfield/shared": "workspace:*",
     "fastify": "5.12.8",
+    "ioredis": "6.1.0",
     "jose": "6.2.18",
     "kysely": "0.29.9",
     "otplib": "13.6.0",

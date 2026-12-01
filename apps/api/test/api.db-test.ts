@@ -28,6 +28,8 @@ const PW = 'correct horse battery staple';
 let nowMs = Date.now();
 const clock = { now: () => new Date(nowMs) };
 const mailer = new MemoryMailer();
+const BREACHED_PW = 'this password was leaked';
+const breached = { isBreached: async (pw: string) => pw === BREACHED_PW };
 let app: NestFastifyApplication;
 let routes: RegisteredRoute[];
 let admin: pg.Client;
@@ -129,6 +131,7 @@ beforeAll(async () => {
     FIELD_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
     APP_BASE_URL: 'https://app.example.test',
     EMAIL_FROM: 'no-reply@example.test',
+    BREACHED_PASSWORD_CHECK: 'off', // the API gets the fake checker below; bootstrap must not call out in tests
   };
   signer = await TokenSigner.fromPem(env.JWT_ACCESS_PRIVATE_KEY!, env.JWT_ACCESS_PUBLIC_KEY!);
   ({ app, routes } = await createApp({
@@ -136,6 +139,7 @@ beforeAll(async () => {
     mailer,
     clock,
     rateLimiter: new MemoryRateLimiter(),
+    breached,
   }));
 
   // Super admin via the bootstrap command's own function, then staff and two farms through the API.
@@ -557,6 +561,53 @@ describe('ACCEPTANCE: an invitation cannot be reused or used after expiry', () =
         })
       ).status,
     ).toBe(403);
+  });
+});
+
+describe('owner decisions applied (breached passwords, invitation lifetimes)', () => {
+  it('a breached password is refused when accepting an invitation, and no account is created', async () => {
+    await call('POST', `/v1/farms/${W.farmA}/invites`, W.ownerA.access, {
+      email: 'leaky@farm.test',
+      farm_role: 'manager',
+    });
+    const r = await call(
+      'POST',
+      '/v1/invites/accept',
+      undefined,
+      { token: lastToken('leaky@farm.test'), display_name: 'L', password: BREACHED_PW },
+      freshIp(),
+    );
+    expect(r).toMatchObject({ status: 400, body: { code: 'password_breached' } });
+    expect(
+      (await admin.query(`SELECT count(*)::int AS n FROM app.users WHERE email = 'leaky@farm.test'`)).rows[0]
+        .n,
+    ).toBe(0);
+    // The invitation is still usable with a safe password.
+    expect(
+      (
+        await call(
+          'POST',
+          '/v1/invites/accept',
+          undefined,
+          { token: lastToken('leaky@farm.test'), display_name: 'L', password: PW },
+          freshIp(),
+        )
+      ).status,
+    ).toBe(201);
+  });
+
+  it('farm invitations last 7 days; staff invitations 72 hours', async () => {
+    const farm = await call('POST', `/v1/farms/${W.farmA}/invites`, W.ownerA.access, {
+      email: 'ttl@farm.test',
+      farm_role: 'manager',
+    });
+    const staff = await call('POST', '/v1/staff-invites', W.super.access, {
+      email: 'ttl@wf.test',
+      winfield_role: 'analyst',
+    });
+    const hours = (iso: string) => Math.round((Date.parse(iso) - nowMs) / 3600_000);
+    expect(hours(farm.body.expires_at)).toBe(168);
+    expect(hours(staff.body.expires_at)).toBe(72);
   });
 });
 
