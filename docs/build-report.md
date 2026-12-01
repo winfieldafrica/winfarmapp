@@ -59,3 +59,46 @@ Second run, head `6fb688d`: **all four jobs green.** Semgrep: 254 rules, 61 file
 
 - **S3-compatible store in compose**: blocked (assumptions I4).
 - Semgrep cannot run in the build environment (registry blocked); it runs in CI only.
+
+## M1: Database baseline wired in
+
+**Status: built; database acceptance checks pass locally. CI result: see PR. Blocked item: the audit gate (critical
+advisory V1, needs owner decision).**
+
+### Built
+
+- `pnpm db:migrate`: custom forward-only runner (`scripts/db-migrate.mjs`): `DATABASE_URL_MIGRATE` only, refuses
+  service roles and non-owners, one transaction per file, SHA-256 record in `migrations.applied`, refuses on changed,
+  missing or out-of-order files before applying anything, never drops, never loads fixtures.
+- `pnpm db:test`: local-only guard → unchanged `database/run_all.sh` → new `database/tests/concurrency_test.py` →
+  runner/pool integration tests. `pnpm db:roles:local` (Part 6.1 passwords/limits, local only).
+- Kysely types `packages/shared/src/db/schema.ts` (33 tables) via `pnpm db:types`; drift check `pnpm db:types:check`.
+- Per-role pools in `@winfield/shared/db`: `createPool`, `verifyPoolRole`, `createDb`.
+- CI job `database`: compose Postgres, baseline check, migrate twice (all applied, then 0), types drift check, `pnpm db:test`.
+
+### Ran (local, 2026-12-01)
+
+| Command | Result |
+|---|---|
+| `pnpm db:migrate` on an empty dev database | 001–006 applied in order; recorded checksums match `infra/database-baseline.sha256` |
+| `pnpm db:migrate` again | `0 applied, 6 already up to date.` |
+| `pnpm db:test` | **run_all.sh 99/99**, **concurrency 2/2** (database tests **101/101**), tooling tests **20/20** |
+| `pnpm db:test` with `PGHOST=10.255.255.1 PGPORT=1 PGUSER=nobody PGDATABASE=prod` | same results: inherited PG* ignored |
+| `TEST_DB=winfield pnpm db:test` | refused, exit 1 |
+| `db:test`, `db:roles:local`, `db:types` against a plain Postgres 16 on 127.0.0.1:5432 (no marker) | all refused, exit 1; no database created on it |
+| `pnpm db:types:check` | matches; after hand-editing one type → fails, exit 1; restored → matches |
+| `pnpm lint` / `pnpm typecheck` / `pnpm test` | clean / 0 errors / **13/13** (adds 4 guard unit tests) |
+| `pnpm check:db-baseline` | OK (9 files); `database/` additions are new test files only |
+| `pnpm audit --audit-level high` | **fails**: 1 critical (GHSA-ghv9-86vm-4v8m, cross-spawn via eslint), 1 moderate (minimatch). Same result on `main`. See assumptions V1. |
+
+One real defect was found and fixed during the run: the typed query failed with `relation "farms" does not exist`
+because service roles do not have `app` on their search path; `createDb` now qualifies every table with `app`.
+
+Audit gate (owner decision V1): exact ignore for GHSA-ghv9-86vm-4v8m until 2026-12-05. `pnpm audit --audit-level high`
+→ exit 0, "1 critical (1 ignored)", the moderate minimatch still reported. `pnpm check:audit-ignores` passes today;
+the same check dated 2026-12-06 fails (unit test), and an undocumented ignore fails (checked by hand).
+
+### Not done
+
+- Remove the GHSA-ghv9-86vm-4v8m ignore on or after 2026-12-05 (own PR, after re-resolving the lockfile).
+- Services are not yet connected to the database (planned for M2, assumptions D11).
