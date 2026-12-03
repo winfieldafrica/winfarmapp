@@ -244,8 +244,8 @@ demo → real forbidden); a service error was relabelled by the database-error m
 
 ## M4: Supply and activation
 
-**Status: built; acceptance tests pass locally. CI: see PR (the audit job fails until the `ws` fix, PR #12, is merged;
-the same advisory fails on `main`).**
+**Status: built; acceptance tests pass locally. The `ws` advisory that failed the audit job (also on `main`) was fixed by
+PR #12, merged into this branch.**
 
 ### Built
 
@@ -266,7 +266,7 @@ the same advisory fails on `main`).**
 | `pnpm db:test` | baseline **99/99**; baseline again with 007–009 **99/99**; 007 **32/32**; 008 **33/33**; 009 **21/21**; concurrency **2/2** (database tests **187/187**); integration **103/103** (adds 21 M4 tests) |
 | `pnpm test` | **68/68** (adds 12 schedule and 6 entitlement tests) |
 | lint, typecheck, types drift check, baseline check, audit-ignore check | pass |
-| `pnpm audit --audit-level high` | **fails** on new high GHSA-37g9-w4hg-h9qr (`ws` via react-native), also on `main`; fixed separately in PR #12 |
+| `pnpm audit --audit-level high` | failed on new high GHSA-37g9-w4hg-h9qr (`ws` via react-native, also on `main`); passes after PR #12 was merged into this branch |
 
 Acceptance tests (over HTTP and in the database, `apps/api/test/cycles.db-test.ts`):
 
