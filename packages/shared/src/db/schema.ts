@@ -148,6 +148,16 @@ export interface Crops {
   name: string;
 }
 
+export interface CycleOverrides {
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  cycle_id: string;
+  id: Generated<string>;
+  overrides: Json;
+  reason: string;
+  version_no: number;
+}
+
 export interface CycleStages {
   actual_end: Timestamp | null;
   actual_start: Timestamp | null;
@@ -167,6 +177,7 @@ export interface CycleStatusHistory {
   changed_by: string | null;
   cycle_id: string;
   id: Generated<Int8>;
+  reason: string | null;
   status: string;
 }
 
@@ -447,6 +458,7 @@ export interface DB {
   crop_cycles: CropCycles;
   crop_programs: CropPrograms;
   crops: Crops;
+  cycle_overrides: CycleOverrides;
   cycle_stages: CycleStages;
   cycle_status_history: CycleStatusHistory;
   device_credentials: DeviceCredentials;
