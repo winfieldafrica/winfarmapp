@@ -6,7 +6,7 @@
  */
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { exportPKCS8, exportSPKI, generateKeyPair } from 'jose';
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { generate as totp } from 'otplib';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -129,6 +129,9 @@ beforeAll(async () => {
     JWT_ACCESS_PRIVATE_KEY: await exportPKCS8(privateKey),
     JWT_ACCESS_PUBLIC_KEY: await exportSPKI(publicKey),
     FIELD_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+    ENTITLEMENT_PRIVATE_KEY: generateKeyPairSync('ed25519')
+      .privateKey.export({ type: 'pkcs8', format: 'pem' })
+      .toString(),
     APP_BASE_URL: 'https://app.example.test',
     EMAIL_FROM: 'no-reply@example.test',
     BREACHED_PASSWORD_CHECK: 'off', // the API gets the fake checker below; bootstrap must not call out in tests
