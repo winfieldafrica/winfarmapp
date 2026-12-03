@@ -21,6 +21,10 @@
     "./entitlement": {
       "types": "./dist/entitlement.d.ts",
       "default": "./dist/entitlement.js"
+    },
+    "./geo": {
+      "types": "./dist/geo.d.ts",
+      "default": "./dist/geo.js"
     }
   },
   "scripts": {

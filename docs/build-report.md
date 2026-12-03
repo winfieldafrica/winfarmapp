@@ -191,12 +191,14 @@ Items deliberately not built so far, the milestone that delivers each, and what 
 | Sensor and weather ingestion | Spec §10 | M11 | Owner: sensor vendors, weather source |
 | Retention jobs | Addendum §H | M12 | Owner + counsel: retention periods |
 | Supply-batch override layer (fourth layer, one cycle, agronomist only) | Spec §4.1 #4, M3-8 | M4 | — |
-| Readings schedule in the program schema (data compliance) | Spec §9.1, M3-14 | Next schema_version | Owner: whether programs carry one |
-| Meaning of `warn`/`critical` in target bands confirmed | M3-1 | Before M6 alert generation | Owner confirmation |
+| Readings schedule in the program schema (data compliance) | Spec §9.1, M3-14 | **Done** (M4 follow-up, schema v2) | — |
+| Agronomists confirm the `warn`/`critical` margin reading on the first real program | M3-1 | First real program | Winfield agronomists |
 | Amendments to active cycles (spec §3.5) | Spec §3.5, M4-1 | M6 (with the engine that re-plans steps) | — |
-| Receipt variance alert to Winfield; confirmed planting date projected onto the cycle | Spec §5.1 step 3, M4-9 | M5/M6 | — |
-| Farm time zones for the step calendar | M4-5 | Before Pilot A | Owner: confirm per-farm time zone |
-| Block geo boundary as an activation requirement | Spec §3.3, M4-10 | M9 (console block editing) | Owner decision |
+| Receipt variance alert to Winfield | Spec §5.1 step 3, M4-9 | M6 | — |
+| Review of steps flagged as already overdue at generation (who, and what a review does) | M4-12 | M6/M9 | — |
+| Correcting a wrong planting date (amendment that re-plans the calendar) | M4-6, spec §3.5 | M6 | — |
+| Console screens for block boundaries (map editor) and settings | M4-10, M4-13 | M9 | — |
+| Farm time zones; planting-date clock; block boundary at activation | M4-5, M4-6, M4-10 | **Done** (M4 follow-up) | — |
 | Removal of the GHSA-ghv9-86vm-4v8m audit ignore | V1 | Own PR on/after 2026-12-05 | 7-day minimum for cross-spawn 7.1.0 |
 | Re-check minimatch advisory and `undici-types` exemption | V1, T16 | M7 | — |
 ## M3: Crop catalog and program authoring
@@ -287,3 +289,51 @@ Acceptance tests (over HTTP and in the database, `apps/api/test/cycles.db-test.t
 Problems found and fixed while testing: farm users could not read the grace-period setting, and an early version fell
 back silently to 14 (now a dedicated read-only function and no fallback); the config unit tests' sample environment
 lacked the new entitlement key.
+
+## M4 follow-ups (owner decisions of 2026-12-03)
+
+**This overrides the earlier supply-date default (M4-6):** the stage calendar now starts on the **confirmed planting
+date**, set at receipt confirmation. The anchor is the documented setting `cycle_clock_anchor` (default
+`planting_date`; `supply_date` remains available) and is fixed on each cycle when it is first scheduled.
+
+### Built
+
+- Migration `010_zones_anchor_boundaries.sql` (001–009 untouched): required IANA time zone per farm; `clock_anchor`
+  per cycle, settable once and only by the engine (as is the confirmed planting date); `expected_step_flags`;
+  boundary shape check; settings `cycle_clock_anchor` and `require_block_boundary`; every settings change audited
+  with its reason; engine read access to farms.
+- Program `schema_version` 2: required `planting_window_days`, and a `readings` schedule per stage (M3-14).
+- `@winfield/rules` `schedule-v2`: activation steps (receipt; plant within N days of supply), then the calendar from
+  the anchor date; farm-local days in an IANA zone, stored in UTC; steps already overdue at generation returned as
+  flags, never created; `reading` steps.
+- Worker in three passes: activation steps and anchor; confirmed planting date from the first receipt; calendar.
+- `@winfield/shared/geo`: polygon validation and area.
+- API: farm `timezone` (required); block `boundary` on creation and `PUT /v1/blocks/{id}/boundary`; activation
+  request and approval refuse an unmapped block (409 `block_boundary_required`) while the setting is on;
+  `GET /v1/cycles/{id}/flags`; `GET /v1/settings` and `PUT /v1/settings/{key}` (super admin, reason, audited);
+  planting date validated against the supply date and the farm's today.
+- `docs/privacy-data-inventory.md`: the privacy-policy data list, including **block boundaries are location data**.
+- Assumptions updated: M3-1, M3-6, M3-14, M4-5, M4-6, M4-9, M4-10; new M4-12 to M4-14.
+
+### Ran (local, 2026-12-03)
+
+| Command | Result |
+|---|---|
+| `pnpm db:test` | baseline **99/99**; baseline again with 007–010 **99/99**; 007 **32/32**; 008 **33/33**; 009 **21/21**; 010 **20/20**; concurrency **2/2** (database tests **207/207**); integration **113/113** |
+| `pnpm test` | **91/91** (includes schedule-v2 19, geo 14, program 21) |
+| lint, typecheck, types drift check, baseline check, audit-ignore check | pass |
+| `pnpm audit --audit-level high` | no unignored high or critical (cross-spawn ignore until 2026-12-05, as before) |
+
+New acceptance tests (`apps/api/test/cycles.db-test.ts`):
+
+- At activation only receipt and planting are expected, and the anchor is recorded.
+- The API role cannot set the anchor or the planting date.
+- Planting dates before supply or in the future are refused.
+- The calendar is built from the confirmed planting date in Nairobi local time.
+- An old supply recorded late produces flags, not expected steps.
+- A Europe/Berlin farm across the 29 March 2026 change gets due times at the right UTC instants.
+- Invalid time zones are refused.
+- An unmapped block cannot be put forward or approved, and invalid polygons are refused.
+- Only a super admin can switch the boundary requirement off, with a reason, and the change is audited.
+- With the anchor set to `supply_date`, a new cycle gets its calendar at once and keeps that anchor after the setting
+  is switched back.

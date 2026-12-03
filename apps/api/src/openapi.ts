@@ -171,6 +171,29 @@ export const ROUTES: RouteDoc[] = [
     access: 'owner, super_admin, operations',
     body: api.setBlockManagersRequest,
   },
+  {
+    method: 'put',
+    path: '/v1/blocks/{blockId}/boundary',
+    summary: 'Set the block boundary (GeoJSON Polygon; area computed; location data)',
+    access: 'super_admin, operations',
+    body: api.setBlockBoundaryRequest,
+    response: api.block,
+  },
+  {
+    method: 'get',
+    path: '/v1/settings',
+    summary: 'System settings',
+    access: 'Winfield',
+    response: z.array(api.setting),
+  },
+  {
+    method: 'put',
+    path: '/v1/settings/{key}',
+    summary: 'Change a system setting (audited, with reason)',
+    access: 'super_admin',
+    body: api.setSettingRequest,
+    response: api.setting,
+  },
   // Catalog and program authoring (M3). Reads: every Winfield role. Writes: agronomists. Farms: no access.
   {
     method: 'get',
@@ -390,6 +413,13 @@ export const ROUTES: RouteDoc[] = [
     path: '/v1/cycles/{cycleId}/program',
     summary: 'Effective program (snapshot + supply-batch override)',
     access: 'farm member, Winfield',
+  },
+  {
+    method: 'get',
+    path: '/v1/cycles/{cycleId}/flags',
+    summary: 'Steps flagged for review (already overdue when generated; never counted as missed)',
+    access: 'farm member, Winfield',
+    response: z.array(api.stepFlag),
   },
   {
     method: 'get',

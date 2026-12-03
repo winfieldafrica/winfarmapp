@@ -173,7 +173,11 @@ beforeAll(async () => {
   W.analyst = await signIn('analyst@wf.test');
 
   for (const f of ['A', 'B']) {
-    const farm = await call('POST', '/v1/farms', W.ops.access, { name: `Farm ${f}`, country: 'KE' });
+    const farm = await call('POST', '/v1/farms', W.ops.access, {
+      name: `Farm ${f}`,
+      country: 'KE',
+      timezone: 'Africa/Nairobi',
+    });
     expect(farm.status).toBe(201);
     W[`farm${f}`] = farm.body.id;
     W[`block${f}`] = (
@@ -315,9 +319,15 @@ describe('ACCEPTANCE: a user from farm A can never read farm B through any endpo
     expect((await call('POST', `/v1/farms/${W.farmB}/blocks`, W.analyst.access, { name: 'X' })).status).toBe(
       403,
     );
-    expect((await call('POST', '/v1/farms', W.agro.access, { name: 'Nope', country: 'KE' })).status).toBe(
-      403,
-    );
+    expect(
+      (
+        await call('POST', '/v1/farms', W.agro.access, {
+          name: 'Nope',
+          country: 'KE',
+          timezone: 'Africa/Nairobi',
+        })
+      ).status,
+    ).toBe(403);
   });
 });
 
@@ -746,7 +756,7 @@ describe('API conventions', () => {
     expect(Object.keys(r.body).sort()).toEqual(['code', 'message', 'request_id']);
     const v = await call('POST', '/v1/farms', W.ops.access, { name: '', country: 'Kenya' });
     expect(v).toMatchObject({ status: 400, body: { code: 'validation_failed' } });
-    expect(v.body.details.map((d: any) => d.path).sort()).toEqual(['country', 'name']);
+    expect(v.body.details.map((d: any) => d.path).sort()).toEqual(['country', 'name', 'timezone']);
   });
 
   it('every allowed call by an owner or Winfield staff to farm data is audited', async () => {

@@ -14,10 +14,11 @@ export function testProgram(
 ): ProgramContent {
   const threat = opts.threatKey ?? 'TEST-threat';
   return {
-    schema_version: 1,
+    schema_version: 2,
     crop: cropName,
     cycle_type: 'SHORT_CYCLE',
     provenance: { source: 'TEST fixture: placeholder values only, not agronomy', authored_by: TEST_AUTHOR },
+    planting_window_days: 2,
     stages: [1, 2].map((n) => ({
       key: `T${n}`,
       name: `TEST stage ${n}`,
@@ -65,6 +66,7 @@ export function testProgram(
         photo_if_severity_gte: 2,
       },
       health_checks: [{ id: `TH${n}`, at_day: 1, criteria: 'TEST placeholder', critical: false }],
+      readings: [{ metric: 'ec' as const, every_days: 1 }],
       vulnerabilities: [{ threat_key: threat, susceptibility: 'LOW' as const, rule_ref: '' }],
     })),
   };

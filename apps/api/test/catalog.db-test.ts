@@ -361,7 +361,11 @@ describe('override layers', () => {
 
 describe('ACCEPTANCE: a demo crop cannot be activated on a real farm', () => {
   it('activating a cycle of the TEST- demo program on a real farm is refused; it works only where demo cycles are allowed', async () => {
-    const farm = await post('/v1/farms', 'ops1', { name: 'Real Farm', country: 'KE' });
+    const farm = await post('/v1/farms', 'ops1', {
+      name: 'Real Farm',
+      country: 'KE',
+      timezone: 'Africa/Nairobi',
+    });
     const block = await post(`/v1/farms/${farm.body.id}/blocks`, 'ops1', { name: 'B1' });
     const ops = async (email: string) =>
       (await h.admin.query('SELECT id FROM app.users WHERE email = $1', [email])).rows[0].id as string;
@@ -419,7 +423,11 @@ describe('ACCEPTANCE: a demo crop cannot be activated on a real farm', () => {
 
 describe('farm users and the catalog', () => {
   it('a farm owner has no access to the Winfield catalog', async () => {
-    const farm = await post('/v1/farms', 'ops1', { name: 'Owner Farm', country: 'KE' });
+    const farm = await post('/v1/farms', 'ops1', {
+      name: 'Owner Farm',
+      country: 'KE',
+      timezone: 'Africa/Nairobi',
+    });
     await post(`/v1/farms/${farm.body.id}/invites`, 'ops1', { email: 'owner@farm.test', farm_role: 'owner' });
     const m = [...h.mailer.sent].reverse().find((x) => x.to === 'owner@farm.test')!;
     const token = /#token=([A-Za-z0-9_-]+)/.exec(m.text)![1];

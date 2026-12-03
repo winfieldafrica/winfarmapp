@@ -17,6 +17,12 @@ import type { ApiConfig } from '../config.js';
 import { DbService, type Tx } from '../db/db.service.js';
 import { API_CONFIG, CLOCK } from '../tokens.js';
 
+/** The calendar date at an instant in an IANA time zone. */
+export const localToday = (now: Date, timeZone: string) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(
+    now,
+  );
+
 type CycleRow = Awaited<ReturnType<CyclesService['loadCycle']>>;
 const dateOnly = (d: Date | string | null) =>
   d === null
@@ -205,6 +211,7 @@ export class CyclesService {
       status: c.status,
       clock_start_date: dateOnly(c.clock_start_date),
       planting_date_confirmed: dateOnly(c.planting_date_confirmed),
+      clock_anchor: c.clock_anchor,
       projected_end_date: dateOnly(c.projected_end_date),
       requested_by: c.requested_by,
       requested_at: c.requested_at?.toISOString() ?? null,
@@ -269,6 +276,28 @@ export class CyclesService {
     );
   }
 
+  /** Steps that were already overdue when the schedule was generated: for review, never counted as missed. */
+  listFlags(me: Identity, cycleId: string) {
+    return this.run(me, async (tx) => {
+      await this.loadCycle(tx, cycleId);
+      return tx
+        .selectFrom('expected_step_flags')
+        .select(['step_key', 'kind', 'title', 'earliest_at', 'due_at', 'latest_at', 'reason', 'generated_at'])
+        .where('cycle_id', '=', cycleId)
+        .orderBy('earliest_at')
+        .orderBy('step_key')
+        .execute();
+    }).then((rows) =>
+      rows.map((f) => ({
+        ...f,
+        earliest_at: f.earliest_at.toISOString(),
+        due_at: f.due_at.toISOString(),
+        latest_at: f.latest_at.toISOString(),
+        generated_at: f.generated_at.toISOString(),
+      })),
+    );
+  }
+
   /** Supply-batch override (fourth layer): agronomist only, DRAFT only; the effective program must still validate. */
   async addOverride(
     me: Identity,
@@ -326,11 +355,36 @@ export class CyclesService {
   }
 
   // ───────── Activation workflow (state machine and two-person rule enforced by the database) ─────────
+  /**
+   * Activation needs a mapped block (setting require_block_boundary, default on; every change to it is audited by
+   * the database). Read by Winfield staff, who are the only ones who request or approve activation. A missing
+   * setting counts as on.
+   */
+  private async requireBoundary(tx: Tx, blockId: string) {
+    const setting = await tx
+      .selectFrom('system_settings')
+      .select('value')
+      .where('key', '=', 'require_block_boundary')
+      .executeTakeFirst();
+    if (setting?.value === false) return;
+    const block = await tx
+      .selectFrom('blocks')
+      .select('geo_boundary')
+      .where('id', '=', blockId)
+      .executeTakeFirstOrThrow();
+    if (block.geo_boundary === null)
+      throw conflict(
+        'block_boundary_required',
+        "The block has no boundary: map the block's boundary before activation.",
+      );
+  }
+
   async requestActivation(me: Identity, cycleId: string) {
     await this.run(me, async (tx) => {
       const { c, override } = await this.loadCycle(tx, cycleId);
       if (c.status !== 'DRAFT')
         throw conflict('illegal_transition', `A ${c.status} cycle cannot be put forward for activation.`);
+      await this.requireBoundary(tx, c.block_id);
       const content = effectiveProgram(c.program_snapshot, override?.overrides ?? null);
       // The snapshot was validated when its version was approved; an override is re-validated here.
       const issues: Issue[] = override ? [] : validateSchema(content);
@@ -366,6 +420,7 @@ export class CyclesService {
       const { c } = await this.loadCycle(tx, cycleId);
       if (c.status !== 'PENDING_ACTIVATION')
         throw conflict('illegal_transition', `A ${c.status} cycle has no activation request to approve.`);
+      await this.requireBoundary(tx, c.block_id);
       const twoPerson = await tx
         .selectFrom('system_settings')
         .select('value')
@@ -413,10 +468,25 @@ export class CyclesService {
       const c = await tx
         .selectFrom('crop_cycles as c')
         .innerJoin('supply_batches as s', 's.id', 'c.supply_batch_id')
-        .select(['s.quantity', 's.supply_date'])
+        .innerJoin('farms as f', 'f.id', 'c.farm_id')
+        .select(['s.quantity', 's.supply_date', 'f.timezone'])
         .where('c.id', '=', cycleId)
         .executeTakeFirst();
       if (!c) throw notFound();
+      // The planting date anchors the stage calendar, so it must be plausible: not before supply, not in the
+      // future (both judged on the farm's local calendar).
+      const supplyDate = dateOnly(c.supply_date) ?? '';
+      const today = localToday(this.clock.now(), c.timezone);
+      if (input.planting_date < supplyDate)
+        throw badRequest(
+          'planting_before_supply',
+          `The planting date cannot be before the supply date (${supplyDate}).`,
+        );
+      if (input.planting_date > today)
+        throw badRequest(
+          'planting_in_future',
+          `The planting date cannot be in the future (today is ${today} on the farm).`,
+        );
       const variance = {
         quantity_supplied: c.quantity,
         quantity_received: input.quantity_received,

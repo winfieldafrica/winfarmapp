@@ -54,6 +54,12 @@ export class CyclesController {
     return this.cycles.effective(identityOf(req), parse(api.cycleIdParam, params).cycleId);
   }
 
+  @Get('cycles/:cycleId/flags')
+  @FarmAccess(['owner', 'manager'], [...ALL_WINFIELD])
+  flags(@Req() req: AppRequest, @Param() params: unknown) {
+    return this.cycles.listFlags(identityOf(req), parse(api.cycleIdParam, params).cycleId);
+  }
+
   @Get('cycles/:cycleId/steps')
   @FarmAccess(['owner', 'manager'], [...ALL_WINFIELD])
   steps(@Req() req: AppRequest, @Param() params: unknown) {

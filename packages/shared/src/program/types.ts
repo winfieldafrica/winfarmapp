@@ -1,4 +1,4 @@
-/** TypeScript view of program.schema.json (schema_version 1). The schema is the authority. */
+/** TypeScript view of program.schema.json (schema_version 2). The schema is the authority. */
 export interface Band {
   min: number;
   max: number;
@@ -30,12 +30,14 @@ export interface ProgramStage {
   }[];
   scouting: { every_days: number; sample_plan: string; threat_keys: string[]; photo_if_severity_gte: number };
   health_checks: { id: string; at_day: number; criteria: string; critical: boolean }[];
+  readings: { metric: 'ec' | 'ph' | 'soil_moisture' | 'tension' | 'npk_ratio'; every_days: number }[];
   vulnerabilities: { threat_key: string; susceptibility: 'LOW' | 'MEDIUM' | 'HIGH'; rule_ref: string }[];
 }
 export interface ProgramContent {
-  schema_version: 1;
+  schema_version: 2;
   crop: string;
   cycle_type: 'SHORT_CYCLE' | 'CONTINUOUS_HARVEST' | 'PERENNIAL';
   provenance: { source: string; authored_by: string; notes?: string };
+  planting_window_days: number;
   stages: ProgramStage[];
 }

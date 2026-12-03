@@ -22,6 +22,7 @@ import { CatalogService } from './catalog/catalog.service.js';
 import { CyclesController } from './cycles/cycles.controller.js';
 import { CyclesService } from './cycles/cycles.service.js';
 import { FarmsController } from './farms/farms.controller.js';
+import { SettingsController } from './settings/settings.controller.js';
 import { HealthController } from './health.controller.js';
 import { InvitesController } from './invites/invites.controller.js';
 import { InvitesService } from './invites/invites.service.js';
@@ -48,6 +49,7 @@ export const CONTROLLERS = [
   AuthController,
   InvitesController,
   FarmsController,
+  SettingsController,
   CatalogController,
   CyclesController,
 ];

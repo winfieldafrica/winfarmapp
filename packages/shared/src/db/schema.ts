@@ -113,6 +113,7 @@ export interface CropCycles {
   approved_at: Timestamp | null;
   approved_by: string | null;
   block_id: string;
+  clock_anchor: string | null;
   clock_start_date: Timestamp | null;
   created_at: Generated<Timestamp>;
   created_by: string;
@@ -220,6 +221,20 @@ export interface Events {
   type: string;
 }
 
+export interface ExpectedStepFlags {
+  created_at: Generated<Timestamp>;
+  cycle_id: string;
+  due_at: Timestamp;
+  earliest_at: Timestamp;
+  generated_at: Timestamp;
+  id: Generated<string>;
+  kind: string;
+  latest_at: Timestamp;
+  reason: string;
+  step_key: string;
+  title: string;
+}
+
 export interface ExpectedSteps {
   completed_event_id: string | null;
   critical: Generated<boolean>;
@@ -270,6 +285,7 @@ export interface Farms {
   name: string;
   region: string | null;
   status: Generated<string>;
+  timezone: string;
 }
 
 export interface Media {
@@ -464,6 +480,7 @@ export interface DB {
   device_credentials: DeviceCredentials;
   devices: Devices;
   events: Events;
+  expected_step_flags: ExpectedStepFlags;
   expected_steps: ExpectedSteps;
   farm_invites: FarmInvites;
   farm_memberships: FarmMemberships;
