@@ -92,6 +92,15 @@ Expo maintainer). Checked because the name was unfamiliar; legitimate.
 Known advisory at M0 (below the high/critical gate): **moderate**, `minimatch` < 11.0.1 (ReDoS via glob
 amplification), via `expo > @expo/fingerprint`. Build-time tool only. **Accepted by the owner for now; re-check at M7.** (Since M1 the same advisory is also reached via `eslint > minimatch@10.2.6`.)
 
+### V2: GHSA-37g9-w4hg-h9qr (high), `ws` 7.0.0–7.5.13, fixed 2026-12-03
+
+`ws` before 7.5.14 can be driven to memory exhaustion by unbounded automatic pong responses. Reached only through the
+mobile app's development tooling (`react-native > ws`, `react-devtools-core > ws`); not in any server. The advisory
+appeared after M3 merged, so `main`'s audit gate failed too. Fix: `pnpm update -r --depth Infinity ws` within the
+existing ranges; the lockfile's only change is 7.5.13 → **7.5.14** for those two packages (7.5.14 was already in the
+tree for others). 7.5.14: published 2026-11-12 by `lpinca` (same publisher as 7.5.13; neither has provenance), 21 days
+old, so no exemption was needed. No audit ignore added.
+
 ## Rulings for M1 (recorded at M0 review)
 
 | # | Item | Status |
