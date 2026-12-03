@@ -193,6 +193,10 @@ Items deliberately not built so far, the milestone that delivers each, and what 
 | Supply-batch override layer (fourth layer, one cycle, agronomist only) | Spec §4.1 #4, M3-8 | M4 | — |
 | Readings schedule in the program schema (data compliance) | Spec §9.1, M3-14 | Next schema_version | Owner: whether programs carry one |
 | Meaning of `warn`/`critical` in target bands confirmed | M3-1 | Before M6 alert generation | Owner confirmation |
+| Amendments to active cycles (spec §3.5) | Spec §3.5, M4-1 | M6 (with the engine that re-plans steps) | — |
+| Receipt variance alert to Winfield; confirmed planting date projected onto the cycle | Spec §5.1 step 3, M4-9 | M5/M6 | — |
+| Farm time zones for the step calendar | M4-5 | Before Pilot A | Owner: confirm per-farm time zone |
+| Block geo boundary as an activation requirement | Spec §3.3, M4-10 | M9 (console block editing) | Owner decision |
 | Removal of the GHSA-ghv9-86vm-4v8m audit ignore | V1 | Own PR on/after 2026-12-05 | 7-day minimum for cross-spawn 7.1.0 |
 | Re-check minimatch advisory and `undici-types` exemption | V1, T16 | M7 | — |
 ## M3: Crop catalog and program authoring
@@ -237,3 +241,49 @@ demo → real forbidden); a service error was relabelled by the database-error m
 
 - Supply-batch overrides (fourth layer): need cycles (M4).
 - Readings schedule in the program schema: owner decision (assumptions M3-14).
+
+## M4: Supply and activation
+
+**Status: built; acceptance tests pass locally. CI: see PR (the audit job fails until the `ws` fix, PR #12, is merged;
+the same advisory fails on `main`).**
+
+### Built
+
+- Migration `009_supply_activation.sql` (001–008 untouched): supply-batch overrides (append-only, versioned, DRAFT
+  only, agronomists), reasons in the status history, a new reason required to suspend, resume or terminate, a
+  read-only `offline_grace_days()` for farm users, and two step-generation settings (proposals).
+- `@winfield/rules` `buildSchedule` (pure): stage calendar and expected steps; table and property tests.
+- `@winfield/shared/entitlement`: Ed25519 sign and client-side verify; `effectiveProgram` (snapshot + override).
+- Worker: generates stages and expected steps for newly ACTIVE cycles as `app_engine`, idempotently.
+- API (16 routes): supply batches; cycle creation (program resolved and frozen); overrides; request, withdraw and
+  approve activation (two people); suspend, resume and terminate with reasons; effective program; expected steps;
+  receipt confirmation; `GET /v1/me/entitlement`.
+
+### Ran (local, 2026-12-03)
+
+| Command | Result |
+|---|---|
+| `pnpm db:test` | baseline **99/99**; baseline again with 007–009 **99/99**; 007 **32/32**; 008 **33/33**; 009 **21/21**; concurrency **2/2** (database tests **187/187**); integration **103/103** (adds 21 M4 tests) |
+| `pnpm test` | **68/68** (adds 12 schedule and 6 entitlement tests) |
+| lint, typecheck, types drift check, baseline check, audit-ignore check | pass |
+| `pnpm audit --audit-level high` | **fails** on new high GHSA-37g9-w4hg-h9qr (`ws` via react-native), also on `main`; fixed separately in PR #12 |
+
+Acceptance tests (over HTTP and in the database, `apps/api/test/cycles.db-test.ts`):
+
+- **No ACTIVE cycle, no operational data**: receipt refused while DRAFT and while pending (API 409
+  `awaiting_activation`); the same insert directly in the database as the manager is refused by the gate; refused
+  during suspension (`outside_active_period`) and after termination.
+- **Same person cannot request and approve**: API 403 `two_person_rule`; directly in the database, refused; owners
+  and agronomists cannot approve; a second operations user activates.
+- **A new program version never changes an in-flight cycle**: after v2 is approved, the active cycle's program and
+  expected steps are byte-for-byte unchanged; a new cycle picks up v2.
+- **Demo crop cannot be activated on a real farm**: with `allow_demo_cycles` off, approval is refused (409
+  `demo_crop`) and the cycle stays pending.
+- **Entitlement**: lists exactly the manager's ACTIVE cycles; verifies with the public key; expires after the
+  setting (14 days; 3 when the setting is changed); expired and forged tokens are refused; another farm's manager
+  gets nothing; a suspended cycle drops out.
+- Receipt comes after activation, once (idempotent retry), with the variance against the supply recorded.
+
+Problems found and fixed while testing: farm users could not read the grace-period setting, and an early version fell
+back silently to 14 (now a dedicated read-only function and no fallback); the config unit tests' sample environment
+lacked the new entitlement key.

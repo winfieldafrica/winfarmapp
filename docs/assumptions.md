@@ -195,3 +195,26 @@ All from the approved list or the named stack; exact pins; at least 7 days old; 
 | Package | Version | Where | Why | Approval |
 |---|---|---|---|---|
 | ajv | 8.20.0 | shared | JSON Schema 2020-12 validation of program content (`program.schema.json`). Official `ajv-validator/ajv`; no install scripts; 7 months old; no provenance on any version, so the trust policy is satisfied without exemption | Approved list |
+
+## M4: supply and activation
+
+| # | Item | Status |
+|---|---|---|
+| M4-1 | **Supply-batch override (fourth layer):** an agronomist records it on a DRAFT cycle only (before activation is requested); append-only and versioned (`cycle_overrides`, 009); each version is a complete overlay against the frozen snapshot, and the latest is in force. The effective program (snapshot + latest overlay) must pass full validation. After activation, changes are amendments (spec §3.5; not built yet). | Assumed |
+| M4-2 | Status history records the reason for each change (009 replaces the 003 history function with the same behaviour plus the reason). Suspension, **resumption** and termination each need a reason of at least 5 characters, and it must be new for that change. | Decided (owner instruction) |
+| M4-3 | Two-person rule: the API refuses requester = approver while `require_two_person_activation` is on (clear 403), and the database enforces it independently. Only operations or a super admin may approve. | Decided |
+| M4-4 | Creating a cycle without a program version resolves the most specific APPROVED layer (M3) for the batch's crop and variety and the block's region (falling back to the farm's region). The database then freezes that version's content onto the cycle. | Assumed |
+| M4-5 | **Schedule** (`@winfield/rules` `schedule-v1`, pure): stages laid end to end from the clock start using each stage's target duration; steps for receipt, feeding windows, health-check days, scouting and irrigation rounds, and stage transitions (allowed between the previous stage's min and max). All times are **UTC days**: no document gives farms a time zone. Receipt is due `receipt_due_hours` (setting, proposal 48) after activation or the clock start, whichever is later; `step_grace_hours` (setting, proposal 0). Receipt uses step kind `cultural` with key `RECEIPT` (the schema has no receipt kind). | Assumed; time zone **open** |
+| M4-6 | **Clock start** is the supply date (spec §5.2 default; §17 #5 open). If activation happens well after supply, the early steps are already past due when the cycle activates. | **Open: owner decision** |
+| M4-7 | Generation runs in the worker as `app_engine` (the only role that may write stages and steps), on a 30-second tick, idempotent under a per-cycle lock, with activation time = `approved_at` (deterministic). M6 moves recurring work to BullMQ. | Assumed |
+| M4-8 | **Entitlement:** Ed25519-signed JWT (`ENTITLEMENT_PRIVATE_KEY`) listing the person's ACTIVE cycles (owner: whole farm; manager: assigned blocks), expiring at now + `offline_grace_days` (the setting, read through `app.offline_grace_days()` because farm users cannot read settings; no fallback constant). Verification (`@winfield/shared/entitlement`) checks signature, issuer, audience and expiry with zero clock tolerance. Suspended or terminated cycles drop out at the next refresh. The public key is built into the app (M7; not a secret, so not in Part 6.3). Whether `jose`'s Ed25519 verification runs on the target phones is checked in M7. | Assumed |
+| M4-9 | Receipt confirmation is an immutable `receipt_confirmation` event through the database gate (so it is refused before activation, during suspension and after termination), idempotent by `client_event_id`, with the quantity and date variance against the supply batch in its payload. Raising that variance to Winfield as an alert, and projecting the confirmed planting date onto the cycle, come with event projections and alerts (M5/M6). | Assumed |
+| M4-10 | Spec §3.3 also lists "block(s) geo-bounded" as an activation requirement. Not enforced: blocks have no API to set a boundary yet. | **Open: question** |
+| M4-11 | Farm members (owner and managers) can read their cycle's effective program (`GET /v1/cycles/{id}/program`), following the spec's recommendation on owner protocol visibility (§17 #8). | Assumed (recommended default) |
+
+### Dependencies added (M4)
+
+| Package | Version | Where | Why | Approval |
+|---|---|---|---|---|
+| jose | 6.2.18 | shared | Entitlement signing and client-side verification (already used by the API since M2) | Approved list |
+| kysely, pg, @types/pg, zod | 0.29.9, 8.23.1, 8.23.1, 4.6.7 | worker | The worker's engine pool and config (versions already in the repo) | Stack |
