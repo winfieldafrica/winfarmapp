@@ -17,6 +17,10 @@
     "./program": {
       "types": "./dist/program/index.d.ts",
       "default": "./dist/program/index.js"
+    },
+    "./entitlement": {
+      "types": "./dist/entitlement.d.ts",
+      "default": "./dist/entitlement.js"
     }
   },
   "scripts": {
@@ -25,6 +29,7 @@
   },
   "dependencies": {
     "ajv": "8.20.0",
+    "jose": "6.2.18",
     "kysely": "0.29.9",
     "pg": "8.23.1",
     "zod": "4.6.7"

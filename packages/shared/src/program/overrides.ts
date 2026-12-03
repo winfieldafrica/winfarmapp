@@ -58,3 +58,13 @@ export function applyOverrides<T>(base: T, overlay: unknown): T {
   if (!isObject(overlay)) throw new Error('overrides must be an object');
   return merge(base as Json, overlay as Json) as T;
 }
+
+/**
+ * The program a cycle actually runs: the frozen snapshot plus the latest supply-batch override (spec §4.1 #4).
+ * Each override version is a complete overlay against the snapshot (the latest one is in force; not cumulative).
+ */
+export function effectiveProgram<T>(snapshot: T, latestOverride: unknown | null | undefined): T {
+  return latestOverride === null || latestOverride === undefined
+    ? structuredClone(snapshot)
+    : applyOverrides(snapshot, latestOverride);
+}

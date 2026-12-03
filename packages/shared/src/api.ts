@@ -216,3 +216,69 @@ export const programIdParam = z.object({ programId: uuid });
 export const versionIdParam = z.object({ versionId: uuid });
 export const entryIdParam = z.object({ entryId: uuid });
 export type ProgramCreate = z.infer<typeof createProgramRequest>;
+
+// ───────── Supply, cycles, activation, entitlement (M4) ─────────
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
+export const createSupplyBatchRequest = z.object({
+  block_id: uuid,
+  crop_id: uuid,
+  variety_id: uuid.optional(),
+  nursery_lot_code: z.string().trim().min(1).max(100),
+  quantity: z.number().int().positive().max(100_000_000),
+  plant_spec: z.record(z.string(), z.unknown()).optional(),
+  supply_date: isoDate,
+  delivery_note_ref: z.string().trim().max(200).optional(),
+});
+export const createCycleRequest = z.object({ supply_batch_id: uuid, program_version_id: uuid.optional() });
+export const cycleOverrideRequest = z.object({
+  overrides: z.record(z.string(), z.unknown()),
+  reason: z.string().trim().min(10).max(2000),
+});
+export const reasonRequest = z.object({ reason: z.string().trim().min(5).max(2000) });
+export const receiptRequest = z.object({
+  client_event_id: uuid,
+  occurred_at: z.iso.datetime(),
+  quantity_received: z.number().int().min(0).max(100_000_000),
+  condition: z.string().trim().max(2000).optional(),
+  planting_date: isoDate,
+});
+export const cycleIdParam = z.object({ cycleId: uuid });
+export const cycleStatus = z.enum([
+  'DRAFT',
+  'PENDING_ACTIVATION',
+  'ACTIVE',
+  'SUSPENDED',
+  'COMPLETED',
+  'TERMINATED',
+  'CLOSED',
+]);
+export const cycle = z.object({
+  id: uuid,
+  farm_id: uuid,
+  block_id: uuid,
+  supply_batch_id: uuid,
+  program_version_id: uuid,
+  cycle_type: z.string(),
+  status: cycleStatus,
+  clock_start_date: z.string().nullable(),
+  projected_end_date: z.string().nullable(),
+  requested_by: uuid.nullable(),
+  approved_by: uuid.nullable(),
+  status_reason: z.string().nullable(),
+  override_version: z.number().int().nullable(),
+  history: z.array(
+    z.object({
+      status: cycleStatus,
+      changed_at: z.string(),
+      changed_by: uuid.nullable(),
+      reason: z.string().nullable(),
+    }),
+  ),
+});
+export const entitlementResponse = z.object({
+  token: z.string(),
+  expires_at: z.string(),
+  cycles: z.array(z.object({ cycle_id: uuid, farm_id: uuid, block_id: uuid })),
+});
+export type SupplyBatchCreate = z.infer<typeof createSupplyBatchRequest>;
+export type ReceiptRequest = z.infer<typeof receiptRequest>;
