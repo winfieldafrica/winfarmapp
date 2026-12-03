@@ -1,4 +1,4 @@
-// `pnpm keys:local`: LOCAL DEVELOPMENT ONLY. Replaces the dummy JWT signing keys and FIELD_ENCRYPTION_KEY in .env
+// `pnpm keys:local`: LOCAL DEVELOPMENT ONLY. Replaces the dummy JWT and entitlement signing keys and FIELD_ENCRYPTION_KEY in .env
 // with freshly generated ones (Ed25519 key pair, 32 random bytes). Never touches a value that is not a dummy,
 // and refuses to run when NODE_ENV=production. Staging/production keys come from the secret manager (guide 6.3).
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
@@ -14,10 +14,12 @@ if (!existsSync('.env')) {
 }
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const oneLine = (pem) => pem.trim().replace(/\n/g, '\\n');
+const ent = generateKeyPairSync('ed25519');
 const fresh = {
   JWT_ACCESS_PRIVATE_KEY: oneLine(privateKey.export({ type: 'pkcs8', format: 'pem' })),
   JWT_ACCESS_PUBLIC_KEY: oneLine(publicKey.export({ type: 'spki', format: 'pem' })),
   FIELD_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+  ENTITLEMENT_PRIVATE_KEY: oneLine(ent.privateKey.export({ type: 'pkcs8', format: 'pem' })),
 };
 let env = readFileSync('.env', 'utf8');
 const changed = [];

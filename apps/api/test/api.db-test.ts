@@ -6,7 +6,7 @@
  */
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { exportPKCS8, exportSPKI, generateKeyPair } from 'jose';
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { generate as totp } from 'otplib';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -129,6 +129,9 @@ beforeAll(async () => {
     JWT_ACCESS_PRIVATE_KEY: await exportPKCS8(privateKey),
     JWT_ACCESS_PUBLIC_KEY: await exportSPKI(publicKey),
     FIELD_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+    ENTITLEMENT_PRIVATE_KEY: generateKeyPairSync('ed25519')
+      .privateKey.export({ type: 'pkcs8', format: 'pem' })
+      .toString(),
     APP_BASE_URL: 'https://app.example.test',
     EMAIL_FROM: 'no-reply@example.test',
     BREACHED_PASSWORD_CHECK: 'off', // the API gets the fake checker below; bootstrap must not call out in tests
@@ -170,7 +173,11 @@ beforeAll(async () => {
   W.analyst = await signIn('analyst@wf.test');
 
   for (const f of ['A', 'B']) {
-    const farm = await call('POST', '/v1/farms', W.ops.access, { name: `Farm ${f}`, country: 'KE' });
+    const farm = await call('POST', '/v1/farms', W.ops.access, {
+      name: `Farm ${f}`,
+      country: 'KE',
+      timezone: 'Africa/Nairobi',
+    });
     expect(farm.status).toBe(201);
     W[`farm${f}`] = farm.body.id;
     W[`block${f}`] = (
@@ -312,9 +319,15 @@ describe('ACCEPTANCE: a user from farm A can never read farm B through any endpo
     expect((await call('POST', `/v1/farms/${W.farmB}/blocks`, W.analyst.access, { name: 'X' })).status).toBe(
       403,
     );
-    expect((await call('POST', '/v1/farms', W.agro.access, { name: 'Nope', country: 'KE' })).status).toBe(
-      403,
-    );
+    expect(
+      (
+        await call('POST', '/v1/farms', W.agro.access, {
+          name: 'Nope',
+          country: 'KE',
+          timezone: 'Africa/Nairobi',
+        })
+      ).status,
+    ).toBe(403);
   });
 });
 
@@ -743,7 +756,7 @@ describe('API conventions', () => {
     expect(Object.keys(r.body).sort()).toEqual(['code', 'message', 'request_id']);
     const v = await call('POST', '/v1/farms', W.ops.access, { name: '', country: 'Kenya' });
     expect(v).toMatchObject({ status: 400, body: { code: 'validation_failed' } });
-    expect(v.body.details.map((d: any) => d.path).sort()).toEqual(['country', 'name']);
+    expect(v.body.details.map((d: any) => d.path).sort()).toEqual(['country', 'name', 'timezone']);
   });
 
   it('every allowed call by an owner or Winfield staff to farm data is audited', async () => {

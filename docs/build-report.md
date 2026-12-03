@@ -191,8 +191,14 @@ Items deliberately not built so far, the milestone that delivers each, and what 
 | Sensor and weather ingestion | Spec §10 | M11 | Owner: sensor vendors, weather source |
 | Retention jobs | Addendum §H | M12 | Owner + counsel: retention periods |
 | Supply-batch override layer (fourth layer, one cycle, agronomist only) | Spec §4.1 #4, M3-8 | M4 | — |
-| Readings schedule in the program schema (data compliance) | Spec §9.1, M3-14 | Next schema_version | Owner: whether programs carry one |
-| Meaning of `warn`/`critical` in target bands confirmed | M3-1 | Before M6 alert generation | Owner confirmation |
+| Readings schedule in the program schema (data compliance) | Spec §9.1, M3-14 | **Done** (M4 follow-up, schema v2) | — |
+| Agronomists confirm the `warn`/`critical` margin reading on the first real program | M3-1 | First real program | Winfield agronomists |
+| Amendments to active cycles (spec §3.5) | Spec §3.5, M4-1 | M6 (with the engine that re-plans steps) | — |
+| Receipt variance alert to Winfield | Spec §5.1 step 3, M4-9 | M6 | — |
+| Review of steps flagged as already overdue at generation (who, and what a review does) | M4-12 | M6/M9 | — |
+| Correcting a wrong planting date (amendment that re-plans the calendar) | M4-6, spec §3.5 | M6 | — |
+| Console screens for block boundaries (map editor) and settings | M4-10, M4-13 | M9 | — |
+| Farm time zones; planting-date clock; block boundary at activation | M4-5, M4-6, M4-10 | **Done** (M4 follow-up) | — |
 | Removal of the GHSA-ghv9-86vm-4v8m audit ignore | V1 | Own PR on/after 2026-12-05 | 7-day minimum for cross-spawn 7.1.0 |
 | Re-check minimatch advisory and `undici-types` exemption | V1, T16 | M7 | — |
 ## M3: Crop catalog and program authoring
@@ -237,3 +243,97 @@ demo → real forbidden); a service error was relabelled by the database-error m
 
 - Supply-batch overrides (fourth layer): need cycles (M4).
 - Readings schedule in the program schema: owner decision (assumptions M3-14).
+
+## M4: Supply and activation
+
+**Status: built; acceptance tests pass locally. The `ws` advisory that failed the audit job (also on `main`) was fixed by
+PR #12, merged into this branch.**
+
+### Built
+
+- Migration `009_supply_activation.sql` (001–008 untouched): supply-batch overrides (append-only, versioned, DRAFT
+  only, agronomists), reasons in the status history, a new reason required to suspend, resume or terminate, a
+  read-only `offline_grace_days()` for farm users, and two step-generation settings (proposals).
+- `@winfield/rules` `buildSchedule` (pure): stage calendar and expected steps; table and property tests.
+- `@winfield/shared/entitlement`: Ed25519 sign and client-side verify; `effectiveProgram` (snapshot + override).
+- Worker: generates stages and expected steps for newly ACTIVE cycles as `app_engine`, idempotently.
+- API (16 routes): supply batches; cycle creation (program resolved and frozen); overrides; request, withdraw and
+  approve activation (two people); suspend, resume and terminate with reasons; effective program; expected steps;
+  receipt confirmation; `GET /v1/me/entitlement`.
+
+### Ran (local, 2026-12-03)
+
+| Command | Result |
+|---|---|
+| `pnpm db:test` | baseline **99/99**; baseline again with 007–009 **99/99**; 007 **32/32**; 008 **33/33**; 009 **21/21**; concurrency **2/2** (database tests **187/187**); integration **103/103** (adds 21 M4 tests) |
+| `pnpm test` | **68/68** (adds 12 schedule and 6 entitlement tests) |
+| lint, typecheck, types drift check, baseline check, audit-ignore check | pass |
+| `pnpm audit --audit-level high` | failed on new high GHSA-37g9-w4hg-h9qr (`ws` via react-native, also on `main`); passes after PR #12 was merged into this branch |
+
+Acceptance tests (over HTTP and in the database, `apps/api/test/cycles.db-test.ts`):
+
+- **No ACTIVE cycle, no operational data**: receipt refused while DRAFT and while pending (API 409
+  `awaiting_activation`); the same insert directly in the database as the manager is refused by the gate; refused
+  during suspension (`outside_active_period`) and after termination.
+- **Same person cannot request and approve**: API 403 `two_person_rule`; directly in the database, refused; owners
+  and agronomists cannot approve; a second operations user activates.
+- **A new program version never changes an in-flight cycle**: after v2 is approved, the active cycle's program and
+  expected steps are byte-for-byte unchanged; a new cycle picks up v2.
+- **Demo crop cannot be activated on a real farm**: with `allow_demo_cycles` off, approval is refused (409
+  `demo_crop`) and the cycle stays pending.
+- **Entitlement**: lists exactly the manager's ACTIVE cycles; verifies with the public key; expires after the
+  setting (14 days; 3 when the setting is changed); expired and forged tokens are refused; another farm's manager
+  gets nothing; a suspended cycle drops out.
+- Receipt comes after activation, once (idempotent retry), with the variance against the supply recorded.
+
+Problems found and fixed while testing: farm users could not read the grace-period setting, and an early version fell
+back silently to 14 (now a dedicated read-only function and no fallback); the config unit tests' sample environment
+lacked the new entitlement key.
+
+## M4 follow-ups (owner decisions of 2026-12-03)
+
+**This overrides the earlier supply-date default (M4-6):** the stage calendar now starts on the **confirmed planting
+date**, set at receipt confirmation. The anchor is the documented setting `cycle_clock_anchor` (default
+`planting_date`; `supply_date` remains available) and is fixed on each cycle when it is first scheduled.
+
+### Built
+
+- Migration `010_zones_anchor_boundaries.sql` (001–009 untouched): required IANA time zone per farm; `clock_anchor`
+  per cycle, settable once and only by the engine (as is the confirmed planting date); `expected_step_flags`;
+  boundary shape check; settings `cycle_clock_anchor` and `require_block_boundary`; every settings change audited
+  with its reason; engine read access to farms.
+- Program `schema_version` 2: required `planting_window_days`, and a `readings` schedule per stage (M3-14).
+- `@winfield/rules` `schedule-v2`: activation steps (receipt; plant within N days of supply), then the calendar from
+  the anchor date; farm-local days in an IANA zone, stored in UTC; steps already overdue at generation returned as
+  flags, never created; `reading` steps.
+- Worker in three passes: activation steps and anchor; confirmed planting date from the first receipt; calendar.
+- `@winfield/shared/geo`: polygon validation and area.
+- API: farm `timezone` (required); block `boundary` on creation and `PUT /v1/blocks/{id}/boundary`; activation
+  request and approval refuse an unmapped block (409 `block_boundary_required`) while the setting is on;
+  `GET /v1/cycles/{id}/flags`; `GET /v1/settings` and `PUT /v1/settings/{key}` (super admin, reason, audited);
+  planting date validated against the supply date and the farm's today.
+- `docs/privacy-data-inventory.md`: the privacy-policy data list, including **block boundaries are location data**.
+- Assumptions updated: M3-1, M3-6, M3-14, M4-5, M4-6, M4-9, M4-10; new M4-12 to M4-14.
+
+### Ran (local, 2026-12-03)
+
+| Command | Result |
+|---|---|
+| `pnpm db:test` | baseline **99/99**; baseline again with 007–010 **99/99**; 007 **32/32**; 008 **33/33**; 009 **21/21**; 010 **20/20**; concurrency **2/2** (database tests **207/207**); integration **113/113** |
+| `pnpm test` | **91/91** (includes schedule-v2 19, geo 14, program 21) |
+| lint, typecheck, types drift check, baseline check, audit-ignore check | pass |
+| `pnpm audit --audit-level high` | no unignored high or critical (cross-spawn ignore until 2026-12-05, as before) |
+
+New acceptance tests (`apps/api/test/cycles.db-test.ts`):
+
+- At activation only receipt and planting are expected, and the anchor is recorded.
+- The API role cannot set the anchor or the planting date.
+- Planting dates before supply or in the future are refused.
+- The calendar is built from the confirmed planting date in Nairobi local time.
+- An old supply recorded late produces flags, not expected steps.
+- A Europe/Berlin farm across the 29 March 2026 change gets due times at the right UTC instants.
+- Invalid time zones are refused.
+- An unmapped block cannot be put forward or approved, and invalid polygons are refused.
+- Only a super admin can switch the boundary requirement off, with a reason, and the change is audited.
+- With the anchor set to `supply_date`, a new cycle gets its calendar at once and keeps that anchor after the setting
+  is switched back.

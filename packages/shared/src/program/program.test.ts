@@ -48,10 +48,22 @@ describe('schema (at save)', () => {
     });
     expect(r).toContainEqual({ path: 'stages[0].duration_days.max', message: 'must be integer' });
   });
-  it('requires schema_version 1 and at least one stage', () => {
-    expect(validateSchema({ ...doc(), schema_version: 2 })).toContainEqual({
+  it('requires schema_version 2 (with planting window and readings) and at least one stage', () => {
+    expect(validateSchema({ ...doc(), schema_version: 1 })).toContainEqual({
       path: 'schema_version',
-      message: 'must be 1',
+      message: 'must be 2',
+    });
+    const noWindow: Record<string, unknown> = { ...doc() };
+    delete noWindow['planting_window_days'];
+    expect(validateSchema(noWindow)).toContainEqual({
+      path: '(document)',
+      message: 'missing required field "planting_window_days"',
+    });
+    const noReadings: any = doc();
+    delete noReadings.stages[0].readings;
+    expect(validateSchema(noReadings)).toContainEqual({
+      path: 'stages[0]',
+      message: 'missing required field "readings"',
     });
     expect(validateSchema({ ...doc(), stages: [] })).toContainEqual({
       path: 'stages',
@@ -60,7 +72,7 @@ describe('schema (at save)', () => {
   });
   it('does not run semantics on a structurally broken document', () => {
     expect(
-      validateProgram({ schema_version: 1 }, ctx).issues.every((i) =>
+      validateProgram({ schema_version: 2 }, ctx).issues.every((i) =>
         i.message.startsWith('missing required field'),
       ),
     ).toBe(true);
@@ -101,6 +113,36 @@ describe('semantics (at submit and approval, addendum §D)', () => {
         { path: 'stages[1].conditions[0] (temperature)', message: 'min (5) must be less than max (4)' },
       ]),
     );
+  });
+  it('each reading needs a target band for its metric in the same stage, once', () => {
+    const d = doc();
+    d.stages[0]!.readings = [
+      { metric: 'ph', every_days: 1 },
+      { metric: 'ec', every_days: 1 },
+      { metric: 'ec', every_days: 2 },
+    ];
+    expect(issues(d)).toEqual([
+      {
+        path: 'stages[0].readings[0] (ph)',
+        message: 'a reading of "ph" needs a target band for "ph" in the same stage',
+      },
+      { path: 'stages[0].readings[2] (ec)', message: 'duplicate reading of "ec" in this stage' },
+    ]);
+  });
+  it('each reading needs a target band for its metric in the same stage, once', () => {
+    const d = doc();
+    d.stages[0]!.readings = [
+      { metric: 'ph', every_days: 1 },
+      { metric: 'ec', every_days: 1 },
+      { metric: 'ec', every_days: 2 },
+    ];
+    expect(issues(d)).toEqual([
+      {
+        path: 'stages[0].readings[0] (ph)',
+        message: 'a reading of "ph" needs a target band for "ph" in the same stage',
+      },
+      { path: 'stages[0].readings[2] (ec)', message: 'duplicate reading of "ec" in this stage' },
+    ]);
   });
   it('NPK ratio is indicative only (spec §10.6)', () => {
     const d = doc();

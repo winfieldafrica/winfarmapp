@@ -151,6 +151,16 @@ export function validateSemantics(doc: ProgramContent, ctx: SemanticContext): Is
       if (h.critical) criticalPoints += 1;
     });
 
+    const targetMetrics = new Set(st.targets.map((t) => t.metric));
+    const readingMetrics = new Set<string>();
+    st.readings.forEach((r, j) => {
+      const rp = `${sp}.readings[${j}] (${r.metric})`;
+      if (!targetMetrics.has(r.metric))
+        add(rp, `a reading of "${r.metric}" needs a target band for "${r.metric}" in the same stage`);
+      if (readingMetrics.has(r.metric)) add(rp, `duplicate reading of "${r.metric}" in this stage`);
+      readingMetrics.add(r.metric);
+    });
+
     st.scouting.threat_keys.forEach((k, j) => {
       if (!ctx.approvedThreatKeys.has(k))
         add(

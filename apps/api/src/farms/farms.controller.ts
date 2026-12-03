@@ -1,15 +1,33 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Req } from '@nestjs/common';
 import { api } from '@winfield/shared';
+import { validateBoundary } from '@winfield/shared/geo';
 import { sql } from 'kysely';
 import { Authenticated, FarmAccess, WinfieldOnly } from '../auth/access.js';
 import { type AppRequest, identityOf } from '../auth/access.guard.js';
-import { badRequest, notFound, parse } from '../common/errors.js';
+import { ApiError, badRequest, notFound, parse } from '../common/errors.js';
 import { DbService } from '../db/db.service.js';
 
 const ALL_WINFIELD = ['super_admin', 'agronomist', 'operations', 'analyst', 'field_officer'] as const;
-const farmCols = ['id', 'name', 'country', 'region', 'status', 'created_at'] as const;
-const blockCols = ['id', 'farm_id', 'name', 'area_ha', 'region', 'created_at'] as const;
+const farmCols = ['id', 'name', 'country', 'region', 'timezone', 'status', 'created_at'] as const;
+const blockCols = ['id', 'farm_id', 'name', 'area_ha', 'region', 'geo_boundary', 'created_at'] as const;
 const iso = <T extends { created_at: Date }>(r: T) => ({ ...r, created_at: r.created_at.toISOString() });
+const presentBlock = <T extends { created_at: Date; geo_boundary: unknown }>({ geo_boundary, ...b }: T) => ({
+  ...iso(b),
+  boundary: geo_boundary ?? null,
+});
+
+/** Validates a boundary and computes its area, or refuses with every problem found. */
+function checkedBoundary(input: unknown) {
+  const r = validateBoundary(input);
+  if (!r.ok)
+    throw new ApiError(
+      400,
+      'invalid_boundary',
+      'The block boundary is not a valid polygon.',
+      r.errors.map((message) => ({ path: 'boundary', message })),
+    );
+  return r;
+}
 
 /** Farms, blocks and teams. Every query runs inside withUser, so row-level security applies to each one. */
 @Controller('v1')
@@ -39,18 +57,28 @@ export class FarmsController {
   async createFarm(@Req() req: AppRequest, @Body() body: unknown) {
     const input = parse(api.createFarmRequest, body);
     const me = identityOf(req);
-    const farm = await this.db.withUser(me.userId, (tx) =>
-      tx
-        .insertInto('farms')
-        .values({
-          name: input.name,
-          country: input.country,
-          region: input.region ?? null,
-          created_by: me.userId,
-        })
-        .returning([...farmCols])
-        .executeTakeFirstOrThrow(),
-    );
+    const farm = await this.db
+      .withUser(me.userId, (tx) =>
+        tx
+          .insertInto('farms')
+          .values({
+            name: input.name,
+            country: input.country,
+            region: input.region ?? null,
+            timezone: input.timezone,
+            created_by: me.userId,
+          })
+          .returning([...farmCols])
+          .executeTakeFirstOrThrow(),
+      )
+      .catch((e: { message?: string }) => {
+        if (e.message?.includes('IANA time zone'))
+          throw badRequest(
+            'invalid_timezone',
+            'timezone must be an IANA time zone name such as Africa/Nairobi.',
+          );
+        throw e;
+      });
     return iso(farm);
   }
 
@@ -88,6 +116,12 @@ export class FarmsController {
   async createBlock(@Req() req: AppRequest, @Param() params: unknown, @Body() body: unknown) {
     const { farmId } = parse(api.farmIdParam, params);
     const input = parse(api.createBlockRequest, body);
+    if (input.boundary && input.area_ha !== undefined)
+      throw badRequest(
+        'area_from_boundary',
+        'Give a boundary or an area, not both: the area is computed from the boundary.',
+      );
+    const geo = input.boundary ? checkedBoundary(input.boundary) : null;
     try {
       const b = await this.db.withUser(identityOf(req).userId, (tx) =>
         tx
@@ -95,13 +129,18 @@ export class FarmsController {
           .values({
             farm_id: farmId,
             name: input.name,
-            area_ha: input.area_ha === undefined ? null : String(input.area_ha),
+            area_ha: geo
+              ? geo.area_ha.toFixed(2)
+              : input.area_ha === undefined
+                ? null
+                : String(input.area_ha),
             region: input.region ?? null,
+            geo_boundary: geo ? JSON.stringify(geo.polygon) : null,
           })
           .returning([...blockCols])
           .executeTakeFirstOrThrow(),
       );
-      return iso(b);
+      return presentBlock(b);
     } catch (e) {
       if ((e as { code?: string }).code === '23505')
         throw badRequest('block_exists', 'A block with this name already exists on this farm.');
@@ -122,7 +161,37 @@ export class FarmsController {
         .orderBy('name')
         .execute(),
     );
-    return rows.map(iso);
+    return rows.map(presentBlock);
+  }
+
+  /**
+   * Sets or replaces a block's boundary (location data) and its computed area. Audited with the old and new area;
+   * the coordinates themselves are not copied into the audit log.
+   */
+  @Put('blocks/:blockId/boundary')
+  @FarmAccess([], ['super_admin', 'operations'])
+  async setBoundary(@Req() req: AppRequest, @Param() params: unknown, @Body() body: unknown) {
+    const { blockId } = parse(api.blockIdParam, params);
+    const geo = checkedBoundary(parse(api.setBlockBoundaryRequest, body).boundary);
+    return this.db.withUser(identityOf(req).userId, async (tx) => {
+      const before = await tx
+        .selectFrom('blocks')
+        .select(['farm_id', 'area_ha', 'geo_boundary'])
+        .where('id', '=', blockId)
+        .executeTakeFirst();
+      if (!before) throw notFound();
+      const b = await tx
+        .updateTable('blocks')
+        .set({ geo_boundary: JSON.stringify(geo.polygon), area_ha: geo.area_ha.toFixed(2) })
+        .where('id', '=', blockId)
+        .returning([...blockCols])
+        .executeTakeFirstOrThrow();
+      await sql`SELECT app.write_audit('block.boundary_set', ${'block:' + blockId}, ${before.farm_id}::uuid, 'allowed', NULL,
+        ${JSON.stringify({ replaced: before.geo_boundary !== null, area_ha_from: before.area_ha, area_ha_to: b.area_ha })}::jsonb)`.execute(
+        tx,
+      );
+      return presentBlock(b);
+    });
   }
 
   /** Team list through app.farm_team: names and roles only, never other people's emails or phones. */

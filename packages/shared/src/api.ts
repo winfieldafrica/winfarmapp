@@ -75,32 +75,64 @@ export const meResponse = z.object({
 });
 
 // ───────── Farms, blocks, team ─────────
+/** An IANA time zone name such as Africa/Nairobi (checked against the runtime's time-zone database). */
+export const timeZone = z
+  .string()
+  .max(64)
+  .regex(/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/, 'an IANA time zone name such as Africa/Nairobi')
+  .refine((tz) => {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: tz });
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'an IANA time zone name such as Africa/Nairobi');
 export const createFarmRequest = z.object({
   name: z.string().trim().min(1).max(200),
   country: z.string().regex(/^[A-Z]{2}$/, 'ISO 3166-1 alpha-2 country code'),
   region: z.string().trim().max(200).optional(),
+  timezone: timeZone,
 });
 export const farm = z.object({
   id: uuid,
   name: z.string(),
   country: z.string(),
   region: z.string().nullable(),
+  timezone: z.string(),
   status: z.enum(['ACTIVE', 'SUSPENDED', 'CLOSED']),
   created_at: z.string(),
 });
+/** GeoJSON Polygon, [longitude, latitude] (WGS84). Fully validated, and its area computed, by @winfield/shared/geo. */
+export const boundary = z.object({
+  type: z.literal('Polygon'),
+  coordinates: z.array(z.array(z.array(z.number()))),
+});
 export const createBlockRequest = z.object({
   name: z.string().trim().min(1).max(200),
+  /** Not allowed together with a boundary: the area is then computed from the boundary. */
   area_ha: z.number().positive().max(100000).optional(),
   region: z.string().trim().max(200).optional(),
+  boundary: boundary.optional(),
 });
+export const setBlockBoundaryRequest = z.object({ boundary });
 export const block = z.object({
   id: uuid,
   farm_id: uuid,
   name: z.string(),
   area_ha: z.string().nullable(),
   region: z.string().nullable(),
+  boundary: boundary.nullable(),
   created_at: z.string(),
 });
+
+// ───────── System settings (super admin; every change is audited by the database) ─────────
+export const settingKeyParam = z.object({ key: z.string().regex(/^[a-z][a-z0-9_]{1,62}$/) });
+export const setSettingRequest = z.object({
+  value: z.union([z.boolean(), z.number(), z.string().max(200)]),
+  reason: z.string().trim().min(10).max(2000),
+});
+export const setting = z.object({ key: z.string(), value: z.unknown(), updated_at: z.string() });
 export const teamMember = z.object({
   user_id: uuid,
   display_name: z.string(),
@@ -216,3 +248,81 @@ export const programIdParam = z.object({ programId: uuid });
 export const versionIdParam = z.object({ versionId: uuid });
 export const entryIdParam = z.object({ entryId: uuid });
 export type ProgramCreate = z.infer<typeof createProgramRequest>;
+
+// ───────── Supply, cycles, activation, entitlement (M4) ─────────
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
+export const createSupplyBatchRequest = z.object({
+  block_id: uuid,
+  crop_id: uuid,
+  variety_id: uuid.optional(),
+  nursery_lot_code: z.string().trim().min(1).max(100),
+  quantity: z.number().int().positive().max(100_000_000),
+  plant_spec: z.record(z.string(), z.unknown()).optional(),
+  supply_date: isoDate,
+  delivery_note_ref: z.string().trim().max(200).optional(),
+});
+export const createCycleRequest = z.object({ supply_batch_id: uuid, program_version_id: uuid.optional() });
+export const cycleOverrideRequest = z.object({
+  overrides: z.record(z.string(), z.unknown()),
+  reason: z.string().trim().min(10).max(2000),
+});
+export const reasonRequest = z.object({ reason: z.string().trim().min(5).max(2000) });
+export const receiptRequest = z.object({
+  client_event_id: uuid,
+  occurred_at: z.iso.datetime(),
+  quantity_received: z.number().int().min(0).max(100_000_000),
+  condition: z.string().trim().max(2000).optional(),
+  planting_date: isoDate,
+});
+export const cycleIdParam = z.object({ cycleId: uuid });
+export const cycleStatus = z.enum([
+  'DRAFT',
+  'PENDING_ACTIVATION',
+  'ACTIVE',
+  'SUSPENDED',
+  'COMPLETED',
+  'TERMINATED',
+  'CLOSED',
+]);
+export const cycle = z.object({
+  id: uuid,
+  farm_id: uuid,
+  block_id: uuid,
+  supply_batch_id: uuid,
+  program_version_id: uuid,
+  cycle_type: z.string(),
+  status: cycleStatus,
+  clock_start_date: z.string().nullable(),
+  planting_date_confirmed: z.string().nullable(),
+  clock_anchor: z.enum(['planting_date', 'supply_date']).nullable(),
+  projected_end_date: z.string().nullable(),
+  requested_by: uuid.nullable(),
+  approved_by: uuid.nullable(),
+  status_reason: z.string().nullable(),
+  override_version: z.number().int().nullable(),
+  history: z.array(
+    z.object({
+      status: cycleStatus,
+      changed_at: z.string(),
+      changed_by: uuid.nullable(),
+      reason: z.string().nullable(),
+    }),
+  ),
+});
+export const entitlementResponse = z.object({
+  token: z.string(),
+  expires_at: z.string(),
+  cycles: z.array(z.object({ cycle_id: uuid, farm_id: uuid, block_id: uuid })),
+});
+export const stepFlag = z.object({
+  step_key: z.string(),
+  kind: z.string(),
+  title: z.string(),
+  earliest_at: z.string(),
+  due_at: z.string(),
+  latest_at: z.string(),
+  reason: z.string(),
+  generated_at: z.string(),
+});
+export type SupplyBatchCreate = z.infer<typeof createSupplyBatchRequest>;
+export type ReceiptRequest = z.infer<typeof receiptRequest>;
