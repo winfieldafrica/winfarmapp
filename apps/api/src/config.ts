@@ -15,6 +15,8 @@ export const apiEnv = baseEnv.extend({
   JWT_ACCESS_PRIVATE_KEY: pem,
   JWT_ACCESS_PUBLIC_KEY: pem,
   FIELD_ENCRYPTION_KEY: z.string().min(1),
+  // Signs offline entitlements (setup guide 6.3); the matching public key is built into the app.
+  ENTITLEMENT_PRIVATE_KEY: pem,
   APP_BASE_URL: z.url(),
   EMAIL_FROM: z.string().min(1),
   // Proposals (addendum §G.1): configurable without a code release.

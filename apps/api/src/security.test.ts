@@ -99,6 +99,7 @@ describe('config', () => {
     JWT_ACCESS_PRIVATE_KEY: 'k',
     JWT_ACCESS_PUBLIC_KEY: 'k',
     FIELD_ENCRYPTION_KEY: 'k',
+    ENTITLEMENT_PRIVATE_KEY: 'k',
     APP_BASE_URL: 'https://app.example',
     EMAIL_FROM: 'x@example.com',
   };
@@ -168,6 +169,7 @@ describe('config decisions', () => {
     JWT_ACCESS_PRIVATE_KEY: 'k',
     JWT_ACCESS_PUBLIC_KEY: 'k',
     FIELD_ENCRYPTION_KEY: 'k',
+    ENTITLEMENT_PRIVATE_KEY: 'k',
     APP_BASE_URL: 'https://app.example',
     EMAIL_FROM: 'x@example.com',
   };

@@ -102,6 +102,16 @@ export class AccessGuard implements CanActivate {
   ): Promise<boolean> {
     const params = (req.params ?? {}) as Record<string, string>;
     let farmId = params['farmId'];
+    if (!farmId && params['cycleId']) {
+      const cycleId = params['cycleId'];
+      const cycle = /^[0-9a-f-]{36}$/i.test(cycleId)
+        ? await this.db.withUser(identity.userId, (tx) =>
+            tx.selectFrom('crop_cycles').select('farm_id').where('id', '=', cycleId).executeTakeFirst(),
+          )
+        : undefined;
+      if (!cycle) throw notFound();
+      farmId = cycle.farm_id;
+    }
     if (!farmId && params['blockId']) {
       const blockId = params['blockId'];
       const block = /^[0-9a-f-]{36}$/i.test(blockId)
